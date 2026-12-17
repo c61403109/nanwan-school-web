@@ -1,188 +1,137 @@
-/* 基礎設定 */
-* {
-    box-sizing: border-box;
-    margin: 0;
-    padding: 0;
-}
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>南灣分校｜校園資訊與親師互動網</title>
+    <!-- 引入樣式檔 -->
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
 
-body {
-    font-family: "Microsoft JhengHei", "PingFang TC", sans-serif;
-    background-color: #f4f7f9;
-    color: #333;
-    line-height: 1.6;
-}
+    <!-- 網站頂部導覽列 -->
+    <header>
+        <div class="header-content">
+            <h1>🏫 恆春國小 南灣分校</h1>
+            <p>溫暖、活力、充滿陽光的學習園地</p>
+        </div>
+        <nav>
+            <a href="#news">最新消息</a>
+            <a href="#bulletin">學校公佈欄</a>
+            <a href="#albums">班級相簿</a>
+            <a href="#parent-teacher">親師溝通</a>
+            <a href="#info">資訊分享</a>
+            <a href="#media">活動影音</a>
+        </nav>
+    </header>
 
-/* 頂部與導覽列 */
-header {
-    background: linear-gradient(135deg, #1e88e5, #00acc1);
-    color: white;
-    text-align: center;
-    padding-top: 2rem;
-    box-shadow: 0 2px 8px rgba(0,0,0,0.1);
-}
+    <main class="container">
 
-.header-content h1 {
-    font-size: 2rem;
-    margin-bottom: 0.5rem;
-}
+        <!-- 1. 最新消息 -->
+        <section id="news" class="card">
+            <h2>📢 學校最新消息</h2>
+            <ul class="list-group">
+                <li><span class="date">2026-12-17</span> <span class="tag hot">重要</span> 下週四舉行「墾丁夏都用餐禮儀學習」活動，請穿著整齊服裝。</li>
+                <li><span class="date">2026-12-10</span> <span class="tag">活動</span> 跳蚤市場義賣活動圓滿落幕，感謝所有家長與師生熱情參與！</li>
+                <li><span class="date">2026-12-01</span> <span class="tag">公告</span> 本學期健康檢查複檢單請於截止日前交回健康中心。</li>
+            </ul>
+        </section>
 
-nav {
-    background-color: rgba(0, 0, 0, 0.15);
-    margin-top: 1.5rem;
-    padding: 0.8rem;
-    display: flex;
-    justify-content: center;
-    flex-wrap: wrap;
-    gap: 1rem;
-}
+        <!-- 2. 學校公佈欄 -->
+        <section id="bulletin" class="card">
+            <h2>📌 學校公佈欄</h2>
+            <div class="grid-2">
+                <div class="info-box">
+                    <h3>📅 本週行事曆提醒</h3>
+                    <p>• 週二：低年級多元文化體驗活動<br>• 週三：穿著學校團體服<br>• 週五：課後社團正常上課</p>
+                </div>
+                <div class="info-box">
+                    <h3>📎 常用表單下載</h3>
+                    <p><a href="#">📄 學生請假單下載 (PDF)</a><br><a href="#">📄 本學期行事曆一覽表</a></p>
+                </div>
+            </div>
+        </section>
 
-nav a {
-    color: white;
-    text-decoration: none;
-    font-weight: bold;
-    padding: 0.3rem 0.8rem;
-    border-radius: 20px;
-    transition: background 0.3s;
-}
+        <!-- 3. 班級相簿 (預留給 Firebase 權限上傳功能) -->
+        <section id="albums" class="card">
+            <div class="section-header">
+                <h2>📸 班級相簿</h2>
+                <!-- 這個按鈕之後會串接老師登入系統 -->
+                <button id="btn-login" class="btn-primary">🔐 教師登入 / 管理相簿</button>
+            </div>
+            <p class="hint">※ 授權教師登入後，可在此直接新增、上傳及修改班級活動照片。</p>
+            
+            <div id="album-list" class="grid-3">
+                <div class="album-card">
+                    <div class="placeholder-img">📷 相簿封面預留區</div>
+                    <h3>一年丁班 活力點滴</h3>
+                    <p>記錄孩子們的日常學習與笑容</p>
+                </div>
+                <div class="album-card">
+                    <div class="placeholder-img">📷 相簿封面預留區</div>
+                    <h3>恆春民謠與月琴課</h3>
+                    <p>在地文化傳承與比賽練習剪影</p>
+                </div>
+                <div class="album-card">
+                    <div class="placeholder-img">📷 相簿封面預留區</div>
+                    <h3>戶外教育與社區服務</h3>
+                    <p>淨灘與在地探索活動照片</p>
+                </div>
+            </div>
+        </section>
 
-nav a:hover {
-    background-color: rgba(255, 255, 255, 0.25);
-}
+        <!-- 4. 親師溝通園地 -->
+        <section id="parent-teacher" class="card">
+            <h2>💬 親師溝通園地</h2>
+            <p>歡迎家長透過以下管道與班級導師及學校保持聯繫，共同陪伴孩子成長：</p>
+            <div class="grid-2">
+                <div class="info-box">
+                    <h3>📱 班級聯絡管道</h3>
+                    <p>請多利用每日聯絡簿、班級專屬 LINE 群組，或於上班時間致電學校辦公室。</p>
+                </div>
+                <div class="info-box">
+                    <h3>📝 線上意見回饋</h3>
+                    <p>（之後這裡可以嵌入 Google 表單，讓家長匿名或具名填寫建議）</p>
+                </div>
+            </div>
+        </section>
 
-/* 主要內容容器 */
-.container {
-    max-width: 1000px;
-    margin: 2rem auto;
-    padding: 0 1rem;
-}
+        <!-- 5. 資訊分享區 -->
+        <section id="info" class="card">
+            <h2>💡 資訊分享區</h2>
+            <ul class="list-group">
+                <li><a href="#">📚 適合低年級的線上閱讀資源與繪本推薦</a></li>
+                <li><a href="#">🛡️ 兒童網路安全與健康護眼宣導</a></li>
+                <li><a href="#">🚌 恆春半島親子週末好去處指南</a></li>
+            </ul>
+        </section>
 
-/* 區塊卡片設計 */
-.card {
-    background: white;
-    border-radius: 12px;
-    padding: 1.5rem 2rem;
-    margin-bottom: 1.8rem;
-    box-shadow: 0 2px 10px rgba(0,0,0,0.05);
-}
+        <!-- 6. 活動照片與影片區 -->
+        <section id="media" class="card">
+            <h2>🎬 活動照片與影片區</h2>
+            <div class="grid-2">
+                <div class="video-box">
+                    <h3>🎵 活動精華影片</h3>
+                    <div class="placeholder-video">
+                        （這裡可以貼上 YouTube 的嵌入程式碼）
+                    </div>
+                </div>
+                <div class="video-box">
+                    <h3>🌟 校園榮譽榜照片</h3>
+                    <div class="placeholder-video">
+                        （可放上學生音樂比賽、語文競賽或運動會合照）
+                    </div>
+                </div>
+            </div>
+        </section>
 
-.card h2 {
-    color: #1565c0;
-    border-bottom: 2px solid #e3f2fd;
-    padding-bottom: 0.5rem;
-    margin-bottom: 1rem;
-}
+    </main>
 
-.section-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 0.5rem;
-    border-bottom: 2px solid #e3f2fd;
-    padding-bottom: 0.5rem;
-    margin-bottom: 1rem;
-}
+    <footer>
+        <p>© 2026 恆春國小南灣分校 | 本網站使用 HTML/CSS/JS 製作並託管於 GitHub Pages</p>
+    </footer>
 
-.section-header h2 {
-    border-bottom: none;
-    padding-bottom: 0;
-    margin-bottom: 0;
-}
-
-/* 列表樣式 */
-.list-group {
-    list-style: none;
-}
-
-.list-group li {
-    padding: 0.7rem 0;
-    border-bottom: 1px dashed #ddd;
-}
-
-.list-group li:last-child {
-    border-bottom: none;
-}
-
-.date {
-    color: #777;
-    font-size: 0.9rem;
-    margin-right: 0.5rem;
-}
-
-.tag {
-    background-color: #e3f2fd;
-    color: #1565c0;
-    font-size: 0.8rem;
-    padding: 0.15rem 0.5rem;
-    border-radius: 4px;
-    margin-right: 0.5rem;
-}
-
-.tag.hot {
-    background-color: #ffebee;
-    color: #c62828;
-}
-
-/* 網格排版 */
-.grid-2 {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-    gap: 1rem;
-}
-
-.grid-3 {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-    gap: 1rem;
-    margin-top: 1rem;
-}
-
-.info-box, .album-card, .video-box {
-    background-color: #f9fbfc;
-    border: 1px solid #e1e8ed;
-    border-radius: 8px;
-    padding: 1rem;
-}
-
-.placeholder-img, .placeholder-video {
-    background-color: #e0f7fa;
-    color: #006064;
-    height: 140px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    border-radius: 6px;
-    margin-bottom: 0.8rem;
-    font-weight: bold;
-    text-align: center;
-    padding: 0.5rem;
-}
-
-/* 按鈕與提示文字 */
-.btn-primary {
-    background-color: #ff9800;
-    color: white;
-    border: none;
-    padding: 0.5rem 1rem;
-    border-radius: 6px;
-    cursor: pointer;
-    font-weight: bold;
-    transition: background 0.2s;
-}
-
-.btn-primary:hover {
-    background-color: #f57c00;
-}
-
-.hint {
-    font-size: 0.9rem;
-    color: #666;
-}
-
-/* 頁尾 */
-footer {
-    text-align: center;
-    padding: 1.5rem;
-    color: #666;
-    font-size: 0.9rem;
-}
+    <!-- 引入互動腳本 -->
+    <script src="script.js"></script>
+</body>
+</html>
