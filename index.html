@@ -4,12 +4,10 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>南灣分校｜校園資訊與親師互動網</title>
-    <!-- 引入樣式檔 -->
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
 
-    <!-- 網站頂部導覽列 -->
     <header>
         <div class="header-content">
             <h1>🏫 恆春國小 南灣分校</h1>
@@ -52,32 +50,16 @@
             </div>
         </section>
 
-        <!-- 3. 班級相簿 (預留給 Firebase 權限上傳功能) -->
+        <!-- 3. 班級相簿（一到六年級，支援授權修改班名） -->
         <section id="albums" class="card">
             <div class="section-header">
                 <h2>📸 班級相簿</h2>
-                <!-- 這個按鈕之後會串接老師登入系統 -->
                 <button id="btn-login" class="btn-primary">🔐 教師登入 / 管理相簿</button>
             </div>
-            <p class="hint">※ 授權教師登入後，可在此直接新增、上傳及修改班級活動照片。</p>
+            <p class="hint" id="auth-status">※ 目前為瀏覽模式。授權教師登入後，可自行更改班級名稱、上傳及管理活動照片。</p>
             
-            <div id="album-list" class="grid-3">
-                <div class="album-card">
-                    <div class="placeholder-img">📷 相簿封面預留區</div>
-                    <h3>一年丁班 活力點滴</h3>
-                    <p>記錄孩子們的日常學習與笑容</p>
-                </div>
-                <div class="album-card">
-                    <div class="placeholder-img">📷 相簿封面預留區</div>
-                    <h3>恆春民謠與月琴課</h3>
-                    <p>在地文化傳承與比賽練習剪影</p>
-                </div>
-                <div class="album-card">
-                    <div class="placeholder-img">📷 相簿封面預留區</div>
-                    <h3>戶外教育與社區服務</h3>
-                    <p>淨灘與在地探索活動照片</p>
-                </div>
-            </div>
+            <!-- 這裡的內容會由 script.js 自動產生 -->
+            <div id="album-list" class="grid-3"></div>
         </section>
 
         <!-- 4. 親師溝通園地 -->
@@ -131,7 +113,6 @@
         <p>© 2026 恆春國小南灣分校 | 本網站使用 HTML/CSS/JS 製作並託管於 GitHub Pages</p>
     </footer>
 
-    <!-- 引入互動腳本 -->
     <script src="script.js"></script>
 </body>
 </html>
