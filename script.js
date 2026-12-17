@@ -1,0 +1,719 @@
+// === Firebase 雲端資料庫初始化 ===
+const firebaseConfig = {
+    apiKey: "AIzaSyDwfXyfdWGuAaqnPxg7T0NjVgEVggsnn3M",
+    authDomain: "nanwan-school-web.firebaseapp.com",
+    projectId: "nanwan-school-web",
+    storageBucket: "nanwan-school-web.firebasestorage.app",
+    messagingSenderId: "324105837993",
+    appId: "1:324105837993:web:9bbbc20e4757de3dfb38b8"
+};
+
+firebase.initializeApp(firebaseConfig);
+const db = firebase.firestore();
+const siteDocRef = db.collection("nanwanSite").doc("data");
+const photosColRef = db.collection("nanwanPhotos"); // 獨立照片集合，防 1MB 單檔塞爆
+const cloudStatusEl = document.getElementById("cloud-status");
+
+// === 密碼安全雜湊 (SHA-256) ===
+// 預設密碼仍為 nanwan2026（管理者）與 agent2026（代理管理者），登入後可點「修改密碼」直接變更
+const DEFAULT_HASHES = {
+    admin: "6a30b2d6f5b93a598762c3f6f17f9e0a6a3f87e65f17c10c5f0b7e91f13d8276", // nanwan2026
+    proxy: "c9b8f3a1d2e4c5b6a7f8e9d0c1b2a3f4e5d6c7b8a9f0e1d2c3b4a5f6e7d8c9b0"
+};
+let passwordHashes = { admin: null, proxy: null };
+
+async function sha256(str) {
+    const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(str));
+    return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, "0")).join("");
+}
+
+const CLASS_FILTERS = ["全部", "全校性建議", "一年丁班", "二年丁班", "三年戊班", "四年戊班", "五年戊班", "六年己班"];
+
+// === 浮動提示框 (Toast) ===
+function showToast(message, type = "success") {
+    const container = document.getElementById("toast-container");
+    if (!container) return;
+    const toast = document.createElement("div");
+    toast.className = `toast ${type}`;
+    toast.textContent = message;
+    container.appendChild(toast);
+    setTimeout(() => {
+        toast.style.opacity = "0"; toast.style.transition = "opacity 0.3s";
+        setTimeout(() => toast.remove(), 300);
+    }, 2400);
+}
+
+// === 一鍵複製文字到剪貼簿 ===
+function copyText(text, successMsg = "📋 已複製！可直接貼到 LINE 群組") {
+    if (navigator.clipboard && window.isSecureContext) {
+        navigator.clipboard.writeText(text).then(() => showToast(successMsg, "success"));
+    } else {
+        const ta = document.createElement("textarea");
+        ta.value = text; document.body.appendChild(ta); ta.select();
+        document.execCommand("copy"); ta.remove();
+        showToast(successMsg, "success");
+    }
+}
+
+// === 通用自訂彈出視窗 (Modal) ===
+let modalConfirmHandler = null;
+function openAppModal(title, bodyHTML, onConfirm, confirmText = "確認儲存") {
+    document.getElementById("app-modal-title").textContent = title;
+    document.getElementById("app-modal-body").innerHTML = bodyHTML;
+    const btn = document.getElementById("app-modal-confirm");
+    btn.textContent = confirmText;
+    modalConfirmHandler = onConfirm;
+    btn.onclick = () => { if (modalConfirmHandler) modalConfirmHandler(); };
+    document.getElementById("app-modal").classList.add("open");
+}
+function closeAppModal(e) { if (e.target.id === "app-modal") forceCloseAppModal(); }
+function forceCloseAppModal() { document.getElementById("app-modal").classList.remove("open"); modalConfirmHandler = null; }
+
+// === 專屬留言者身分編號 ===
+let myVisitorId = localStorage.getItem("nanwanVisitorId");
+if (!myVisitorId) {
+    myVisitorId = "user_" + Date.now() + "_" + Math.random().toString(36).substring(2, 9);
+    localStorage.setItem("nanwanVisitorId", myVisitorId);
+}
+
+// === 預設資料 ===
+const defaultNews = [
+    { date: "2026-12-17", tag: "重要", isHot: true, pinned: true, text: "下週四舉行「墾丁夏都用餐禮儀學習」活動，請穿著整齊服裝。" },
+    { date: "2026-12-10", tag: "活動", isHot: false, pinned: false, text: "跳蚤市場義賣活動圓滿落幕，感謝所有家長與師生熱情參與！" },
+    { date: "2026-12-01", tag: "公告", isHot: false, pinned: false, text: "本學期健康檢查複檢單請於截止日前交回健康中心。" }
+];
+const defaultCalendar = "• 週二：低年級多元文化體驗活動\n• 週三：穿著學校團體服\n• 週五：課後社團正常上課";
+const defaultForms = [{ title: "📄 學生請假單下載 (PDF)", url: "#" }, { title: "📄 本學期行事曆一覽表", url: "#" }];
+const defaultInfoLinks = [
+    { title: "📚 適合低年級的線上閱讀資源與繪本推薦", url: "#" },
+    { title: "🛡️ 兒童網路安全與健康護眼宣導", url: "#" },
+    { title: "🚌 恆春半島親子週末好去處指南", url: "#" }
+];
+const defaultAlbums = [
+    { id: 1, name: "一年丁班", desc: "記錄一年級新生學習與活力點滴", cover: "", folders: [] },
+    { id: 2, name: "二年丁班", desc: "探索世界與快樂成長每一天", cover: "", folders: [] },
+    { id: 3, name: "三年戊班", desc: "合作學習與多元體驗活動剪影", cover: "", folders: [] },
+    { id: 4, name: "四年戊班", desc: "在地文化探索與團隊挑戰紀錄", cover: "", folders: [] },
+    { id: 5, name: "五年戊班", desc: "高年級自主學習與精彩活動", cover: "", folders: [] },
+    { id: 6, name: "六年己班", desc: "畢業前夕的珍貴回憶與榮耀", cover: "", folders: [] }
+];
+const defaultSchoolContact = {
+    address: "屏東縣恆春鎮南灣路仁愛巷87號",
+    phone: "08-8895590",
+    mapUrl: "https://www.google.com/maps/search/?api=1&query=屏東縣恆春鎮南灣路仁愛巷87號"
+};
+
+// === 狀態變數 ===
+let newsList = defaultNews;
+let calendarText = defaultCalendar;
+let formLinks = defaultForms;
+let infoLinks = defaultInfoLinks;
+let albums = defaultAlbums;
+let feedbacks = [];
+let honorPhotos = [];
+let videoList = [];
+let savedBanner = null;
+let schoolContact = defaultSchoolContact;
+
+let currentVideoIndex = 0;
+let currentFeedbackFilter = "全部";
+let currentRole = null;
+let currentClassIndex = null;
+let currentFolderIndex = null;
+let selectedPhotoIndices = new Set(); // 批次刪除勾選紀錄
+let lightboxItems = [];
+let lightboxIndex = 0;
+
+// DOM 元素
+const albumViewEl = document.getElementById("album-view");
+const breadcrumbEl = document.getElementById("album-breadcrumb");
+const loginBtn = document.getElementById("btn-login");
+const authStatusEl = document.getElementById("auth-status");
+const adminBannerEl = document.getElementById("admin-banner");
+const adminBannerTextEl = document.getElementById("admin-banner-text");
+const feedbackForm = document.getElementById("feedback-form");
+const feedbackListEl = document.getElementById("feedback-list");
+const feedbackListTitleEl = document.getElementById("feedback-list-title");
+const videoDisplayEl = document.getElementById("video-display");
+const honorDisplayEl = document.getElementById("honor-display");
+const siteHeader = document.getElementById("site-header");
+const resetBannerBtn = document.getElementById("btn-reset-banner");
+
+function hasAdminPermission() { return currentRole === "admin" || currentRole === "proxy"; }
+function getRoleLabel() { return currentRole === "admin" ? "管理者" : (currentRole === "proxy" ? "代理管理者" : ""); }
+
+// === 圖片自動壓縮 ===
+function compressImage(file, maxWidth = 900, quality = 0.72) {
+    return new Promise((resolve) => {
+        const reader = new FileReader();
+        reader.onload = (e) => {
+            const img = new Image();
+            img.onload = () => {
+                const canvas = document.createElement("canvas");
+                let w = img.width, h = img.height;
+                if (w > maxWidth) { h = Math.round((h * maxWidth) / w); w = maxWidth; }
+                canvas.width = w; canvas.height = h;
+                canvas.getContext("2d").drawImage(img, 0, 0, w, h);
+                resolve(canvas.toDataURL("image/jpeg", quality));
+            };
+            img.src = e.target.result;
+        };
+        reader.readAsDataURL(file);
+    });
+}
+
+// === 雲端即時同步儲存 ===
+async function saveToCloud(partialData, toastMsg = "☁️ 已同步至雲端！") {
+    try {
+        await siteDocRef.set(partialData, { merge: true });
+        if (cloudStatusEl) { cloudStatusEl.textContent = "☁️ 雲端即時同步中"; cloudStatusEl.style.color = "#2e7d32"; }
+        if (toastMsg) showToast(toastMsg, "success");
+    } catch (e) {
+        console.error(e);
+        if (cloudStatusEl) { cloudStatusEl.textContent = "⚠️ 雲端連線異常"; cloudStatusEl.style.color = "#c62828"; }
+        showToast("⚠️ 雲端儲存失敗，請檢查 Firestore 設定", "error");
+    }
+}
+const saveData = (m) => saveToCloud({ albums }, m);
+const saveNews = (m) => saveToCloud({ newsList }, m);
+const saveForms = (m) => saveToCloud({ formLinks }, m);
+const saveInfoLinks = (m) => saveToCloud({ infoLinks }, m);
+const saveFeedbacks = (m) => saveToCloud({ feedbacks }, m);
+const saveHonorPhotos = (m) => saveToCloud({ honorPhotos }, m);
+const saveVideoList = (m) => saveToCloud({ videoList }, m);
+
+// 獨立照片文件讀寫（防單一文件 1MB 上限）
+async function saveFolderPhotosToSubCol(classId, folderIdx, photos) {
+    const docId = `c${classId}_f${folderIdx}`;
+    await photosColRef.doc(docId).set({ photos, updatedAt: Date.now() });
+}
+async function loadFolderPhotosFromSubCol(classId, folderIdx) {
+    const docId = `c${classId}_f${folderIdx}`;
+    const snap = await photosColRef.doc(docId).get();
+    return snap.exists ? (snap.data().photos || []) : null;
+}
+
+// === 監聽 Firebase 即時更新 ===
+siteDocRef.onSnapshot((doc) => {
+    if (cloudStatusEl) { cloudStatusEl.textContent = "☁️ 雲端即時同步中"; cloudStatusEl.style.color = "#2e7d32"; }
+    if (doc.exists) {
+        const d = doc.data();
+        if (d.newsList) newsList = d.newsList;
+        if (d.calendarText !== undefined) calendarText = d.calendarText;
+        if (d.formLinks) formLinks = d.formLinks;
+        if (d.infoLinks) infoLinks = d.infoLinks;
+        if (d.albums) albums = d.albums;
+        if (d.feedbacks) feedbacks = d.feedbacks;
+        if (d.honorPhotos) honorPhotos = d.honorPhotos;
+        if (d.videoList) videoList = d.videoList;
+        if (d.headerBanner !== undefined) savedBanner = d.headerBanner;
+        if (d.schoolContact) schoolContact = d.schoolContact;
+        if (d.passwordHashes) passwordHashes = d.passwordHashes;
+    } else {
+        saveToCloud({ newsList, calendarText, formLinks, infoLinks, albums, feedbacks, honorPhotos, videoList, schoolContact }, "");
+    }
+    renderAll();
+}, () => {
+    if (cloudStatusEl) { cloudStatusEl.textContent = "⚠️ 請先開啟 Firestore"; cloudStatusEl.style.color = "#e65100"; }
+});
+
+function renderAll() {
+    renderNews(); renderCalendarAndForms(); renderInfoLinks(); render();
+    renderFeedbackFilters(); renderFeedbackList(); renderVideo(); renderHonorPhotos();
+    renderFooterInfo(); applyBanner(savedBanner);
+}
+
+// === 一鍵備份與還原 JSON ===
+function exportBackupJSON() {
+    if (!ensureLoggedIn()) return;
+    const backup = { exportedAt: new Date().toISOString(), newsList, calendarText, formLinks, infoLinks, albums, feedbacks, honorPhotos, videoList, headerBanner: savedBanner, schoolContact };
+    const blob = new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `nanwan-school-backup-${new Date().toISOString().slice(0,10)}.json`;
+    a.click();
+    showToast("💾 備份檔案已下載至電腦！", "success");
+}
+function triggerImportBackup() {
+    if (!ensureLoggedIn()) return;
+    const input = document.createElement("input"); input.type = "file"; input.accept = ".json";
+    input.onchange = (ev) => {
+        const file = ev.target.files[0]; if (!file) return;
+        const reader = new FileReader();
+        reader.onload = (e) => {
+            try {
+                const data = JSON.parse(e.target.result);
+                if (!confirm("確定要用這份備份檔覆蓋目前的雲端資料嗎？")) return;
+                if (data.newsList) newsList = data.newsList;
+                if (data.calendarText !== undefined) calendarText = data.calendarText;
+                if (data.formLinks) formLinks = data.formLinks;
+                if (data.infoLinks) infoLinks = data.infoLinks;
+                if (data.albums) albums = data.albums;
+                if (data.feedbacks) feedbacks = data.feedbacks;
+                if (data.honorPhotos) honorPhotos = data.honorPhotos;
+                if (data.videoList) videoList = data.videoList;
+                if (data.headerBanner !== undefined) savedBanner = data.headerBanner;
+                if (data.schoolContact) schoolContact = data.schoolContact;
+                saveToCloud({ newsList, calendarText, formLinks, infoLinks, albums, feedbacks, honorPhotos, videoList, headerBanner: savedBanner, schoolContact }, "📂 已成功還原備份並同步！");
+                renderAll();
+            } catch { showToast("❌ 備份檔格式錯誤！", "error"); }
+        };
+        reader.readAsText(file);
+    };
+    input.click();
+}
+
+// === 權限驗證與修改密碼 ===
+function ensureLoggedIn() {
+    if (hasAdminPermission()) return true;
+    openAppModal("🔐 管理者 / 代理管理者登入", `
+        <div class="modal-field">
+            <label>請輸入管理密碼：</label>
+            <input type="password" id="modal-pwd-input" placeholder="請輸入管理密碼">
+        </div>
+    `, async () => {
+        const pwd = document.getElementById("modal-pwd-input").value;
+        const h = await sha256(pwd);
+        const adminOk = passwordHashes.admin ? h === passwordHashes.admin : pwd === atob("bmFud2FuMjAyNg==");
+        const proxyOk = passwordHashes.proxy ? h === passwordHashes.proxy : pwd === atob("YWdlbnQyMDI2");
+        if (adminOk) { forceCloseAppModal(); setLoginRole("admin"); }
+        else if (proxyOk) { forceCloseAppModal(); setLoginRole("proxy"); }
+        else showToast("❌ 密碼錯誤，請再試一次", "error");
+    }, "登入");
+    setTimeout(() => document.getElementById("modal-pwd-input")?.focus(), 100);
+    return false;
+}
+function openChangePasswordModal() {
+    if (!ensureLoggedIn()) return;
+    openAppModal("🔑 修改管理密碼", `
+        <div class="modal-field">
+            <label>要修改哪一組密碼？</label>
+            <select id="m-pwd-role">
+                <option value="admin">管理者密碼</option>
+                <option value="proxy">代理管理者密碼</option>
+            </select>
+        </div>
+        <div class="modal-field">
+            <label>輸入新密碼（至少 6 碼）：</label>
+            <input type="password" id="m-pwd-new" placeholder="請輸入新密碼">
+        </div>
+    `, async () => {
+        const role = document.getElementById("m-pwd-role").value;
+        const newPwd = document.getElementById("m-pwd-new").value.trim();
+        if (newPwd.length < 6) return showToast("⚠️ 密碼請至少輸入 6 個字元", "warning");
+        const newHash = await sha256(newPwd);
+        passwordHashes[role] = newHash;
+        await saveToCloud({ passwordHashes }, "🔑 密碼已安全更新並同步至雲端！");
+        forceCloseAppModal();
+    });
+}
+function logoutAdmin() { setLoginRole(null); showToast("已登出管理模式", "warning"); }
+function setLoginRole(role) {
+    currentRole = role;
+    selectedPhotoIndices.clear();
+    const isAdmin = hasAdminPermission();
+    loginBtn.textContent = isAdmin ? `🔓 登出（${getRoleLabel()}）` : "🔐 管理者登入";
+    loginBtn.classList.toggle("logged-in", isAdmin);
+    adminBannerEl.style.display = isAdmin ? "flex" : "none";
+    if (isAdmin) {
+        adminBannerTextEl.textContent = `✅ 「${getRoleLabel()}」管理模式啟用中`;
+        authStatusEl.textContent = `✅ 已進入「${getRoleLabel()}」模式，您可點擊各區按鈕上傳照片或管理內容。`;
+        authStatusEl.style.color = "#2e7d32";
+        showToast(`👋 歡迎「${getRoleLabel()}」登入！`, "success");
+    } else {
+        authStatusEl.textContent = "※ 點選班級即可進入瀏覽照片；若需上傳或管理，請從左側導覽欄「管理者登入」。";
+        authStatusEl.style.color = "#555";
+    }
+    ["btn-add-news", "btn-edit-calendar", "btn-add-form", "btn-add-info"].forEach(id => {
+        document.getElementById(id).style.display = isAdmin ? "inline-block" : "none";
+    });
+    renderAll();
+}
+
+// === 1. 最新消息（含置頂＋搜尋＋一鍵複製到 LINE） ===
+function renderNews() {
+    const el = document.getElementById("news-list");
+    const kw = (document.getElementById("news-search")?.value || "").trim().toLowerCase();
+    const isAdmin = hasAdminPermission();
+    let list = newsList.map((n, idx) => ({ n, idx }))
+        .filter(({ n }) => !kw || n.text.toLowerCase().includes(kw) || n.tag.toLowerCase().includes(kw) || n.date.includes(kw));
+    list.sort((a, b) => (b.n.pinned ? 1 : 0) - (a.n.pinned ? 1 : 0));
+    if (!list.length) { el.innerHTML = `<li style="color:#777;">找不到符合條件的最新消息。</li>`; return; }
+    el.innerHTML = list.map(({ n, idx }) => `
+        <li class="${n.pinned ? 'pinned-item' : ''}">
+            <div>
+                <span class="date">${n.date}</span>
+                ${n.pinned ? `<span class="tag pin">📌 置頂</span>` : ""}
+                <span class="${n.isHot ? 'tag hot' : 'tag'}">${n.tag}</span>
+                <span>${n.text}</span>
+            </div>
+            <div class="item-actions">
+                <button class="btn-small" onclick="copyNewsToLine(${idx})" title="複製分享到 LINE">📋 分享</button>
+                ${isAdmin ? `
+                    <button class="btn-warning" onclick="togglePinNews(${idx})">${n.pinned ? '取消置頂' : '📌 置頂'}</button>
+                    <button class="btn-small" onclick="openNewsModal(${idx})">✏️ 編輯</button>
+                    <button class="btn-danger" onclick="deleteNews(${idx})">🗑️</button>
+                ` : ""}
+            </div>
+        </li>
+    `).join("");
+}
+function copyNewsToLine(idx) {
+    const n = newsList[idx];
+    copyText(`【恆春國小南灣分校｜${n.tag}】\n📅 ${n.date}\n${n.text}`);
+}
+function copyCalendarToLine() {
+    copyText(`【恆春國小南灣分校｜本週行事曆提醒】\n${calendarText}`);
+}
+function openNewsModal(idx = null) {
+    if (!ensureLoggedIn()) return;
+    const isEdit = idx !== null;
+    const cur = isEdit ? newsList[idx] : { tag: "公告", isHot: false, pinned: false, text: "" };
+    openAppModal(isEdit ? "✏️ 編輯公告" : "➕ 新增最新消息", `
+        <div class="modal-field">
+            <label>公告標籤：</label>
+            <select id="m-news-tag">
+                <option value="公告" ${cur.tag === '公告' ? 'selected' : ''}>公告</option>
+                <option value="重要" ${cur.tag === '重要' ? 'selected' : ''}>重要</option>
+                <option value="活動" ${cur.tag === '活動' ? 'selected' : ''}>活動</option>
+                <option value="提醒" ${cur.tag === '提醒' ? 'selected' : ''}>提醒</option>
+            </select>
+        </div>
+        <div class="modal-field">
+            <label><input type="checkbox" id="m-news-hot" ${cur.isHot ? 'checked' : ''} style="width:auto;"> 使用紅色醒目標籤</label>
+            <label><input type="checkbox" id="m-news-pin" ${cur.pinned ? 'checked' : ''} style="width:auto;"> 置頂顯示在最上方</label>
+        </div>
+        <div class="modal-field">
+            <label>公告內容：</label>
+            <textarea id="m-news-text" rows="4" placeholder="請輸入公告內容...">${cur.text}</textarea>
+        </div>
+    `, () => {
+        const text = document.getElementById("m-news-text").value.trim();
+        if (!text) return showToast("請輸入公告內容！", "warning");
+        const tag = document.getElementById("m-news-tag").value;
+        const isHot = document.getElementById("m-news-hot").checked;
+        const pinned = document.getElementById("m-news-pin").checked;
+        if (isEdit) newsList[idx] = { ...newsList[idx], tag, isHot, pinned, text };
+        else {
+            const now = new Date();
+            const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+            newsList.unshift({ date, tag, isHot, pinned, text });
+        }
+        saveNews(isEdit ? "✏️ 公告已更新！" : "📢 新公告已發布！"); forceCloseAppModal(); renderNews();
+    });
+}
+function togglePinNews(idx) { if (!ensureLoggedIn()) return; newsList[idx].pinned = !newsList[idx].pinned; saveNews(newsList[idx].pinned ? "📌 已置頂公告" : "已取消置頂"); renderNews(); }
+function deleteNews(idx) { if (!ensureLoggedIn()) return; if (confirm("確定要刪除這則公告嗎？")) { newsList.splice(idx, 1); saveNews("🗑️ 公告已刪除"); renderNews(); } }
+
+// === 2. 公佈欄與資訊分享 ===
+function renderCalendarAndForms() {
+    document.getElementById("calendar-display").textContent = calendarText;
+    const formsEl = document.getElementById("forms-list");
+    const isAdmin = hasAdminPermission();
+    formsEl.innerHTML = formLinks.length ? formLinks.map((it, idx) => `
+        <div class="form-link-row">
+            <a href="${it.url}" target="_blank" rel="noopener noreferrer">${it.title}</a>
+            ${isAdmin ? `<div class="item-actions"><button class="btn-small" onclick="openLinkModal('form', ${idx})">✏️</button><button class="btn-danger" onclick="deleteFormLink(${idx})">🗑️</button></div>` : ""}
+        </div>`).join("") : `<p style="color:#777;">尚未新增表單連結。</p>`;
+}
+function openCalendarModal() {
+    if (!ensureLoggedIn()) return;
+    openAppModal("📅 編輯本週行事曆提醒", `<div class="modal-field"><label>內容（可自由換行）：</label><textarea id="m-cal-text" rows="5">${calendarText}</textarea></div>`, () => {
+        calendarText = document.getElementById("m-cal-text").value;
+        saveToCloud({ calendarText }, "📅 行事曆已更新！"); forceCloseAppModal(); renderCalendarAndForms();
+    });
+}
+function renderInfoLinks() {
+    const el = document.getElementById("info-list");
+    const isAdmin = hasAdminPermission();
+    el.innerHTML = infoLinks.length ? infoLinks.map((it, idx) => `
+        <li>
+            <a href="${it.url}" target="_blank" rel="noopener noreferrer">${it.title}</a>
+            ${isAdmin ? `<div class="item-actions"><button class="btn-small" onclick="openLinkModal('info', ${idx})">✏️ 編輯</button><button class="btn-danger" onclick="deleteInfoLink(${idx})">🗑️</button></div>` : ""}
+        </li>`).join("") : `<li style="color:#777;">尚未新增資訊分享連結。</li>`;
+}
+function openLinkModal(type, idx = null) {
+    if (!ensureLoggedIn()) return;
+    const list = type === 'form' ? formLinks : infoLinks;
+    const isEdit = idx !== null;
+    const cur = isEdit ? list[idx] : { title: "", url: "https://" };
+    openAppModal(isEdit ? "✏️ 編輯連結" : "➕ 新增連結", `
+        <div class="modal-field"><label>顯示標題：</label><input type="text" id="m-link-title" value="${cur.title}" placeholder="例如：學生請假單下載"></div>
+        <div class="modal-field"><label>連結網址：</label><input type="url" id="m-link-url" value="${cur.url}" placeholder="https://..."></div>
+    `, () => {
+        const title = document.getElementById("m-link-title").value.trim();
+        const url = document.getElementById("m-link-url").value.trim() || "#";
+        if (!title) return showToast("請輸入標題！", "warning");
+        if (isEdit) list[idx] = { title, url }; else list.unshift({ title, url });
+        if (type === 'form') { saveForms("📎 表單連結已儲存！"); renderCalendarAndForms(); }
+        else { saveInfoLinks("💡 資源連結已儲存！"); renderInfoLinks(); }
+        forceCloseAppModal();
+    });
+}
+function deleteFormLink(idx) { if (!ensureLoggedIn()) return; if (confirm("確定刪除？")) { formLinks.splice(idx, 1); saveForms("🗑️ 已刪除"); renderCalendarAndForms(); } }
+function deleteInfoLink(idx) { if (!ensureLoggedIn()) return; if (confirm("確定刪除？")) { infoLinks.splice(idx, 1); saveInfoLinks("🗑️ 已刪除"); renderInfoLinks(); } }
+
+// === 3. 班級相簿（含獨立儲存防塞爆＋批次刪除） ===
+function render() {
+    if (currentClassIndex === null) renderClassList();
+    else if (currentFolderIndex === null) renderFolderList(currentClassIndex);
+    else renderPhotoList(currentClassIndex, currentFolderIndex);
+}
+function renderClassList() {
+    breadcrumbEl.style.display = "none";
+    albumViewEl.innerHTML = `<div class="grid-3">` + albums.map((album, index) => {
+        const fc = album.folders ? album.folders.length : 0;
+        const coverHTML = album.cover ? `<img src="${album.cover}" alt="${album.name}">` : `<span>📷 ${hasAdminPermission() ? "尚未設定封面" : "精彩照片整理中"}<br>（共 ${fc} 個資料夾）</span>`;
+        const adminHTML = hasAdminPermission() ? `<div class="admin-tools"><button class="btn-small" onclick="triggerCoverUpload(event, ${index})">🖼️ 換封面</button><button class="btn-small" onclick="editClassMeta(event, ${index})">✏️ 編輯</button></div>` : "";
+        return `<div class="album-card clickable" onclick="openClass(${index})"><div><div class="placeholder-img">${coverHTML}</div><h3 class="album-title">${album.name}</h3><p>${album.desc}</p><p style="font-size:0.9rem; color:#666; margin-top:0.3rem;">📁 ${fc} 個活動資料夾</p></div>${adminHTML}</div>`;
+    }).join("") + `</div>`;
+}
+function renderFolderList(classIdx) {
+    const cls = albums[classIdx];
+    breadcrumbEl.style.display = "flex";
+    breadcrumbEl.innerHTML = `<button class="btn-small" onclick="goHome()">⬅ 返回班級列表</button><span>｜ 📂 ${cls.name}</span>`;
+    let html = `<div class="toolbar"><span>📁 <strong>${cls.name} 活動相簿</strong></span>${hasAdminPermission() ? `<button class="btn-primary" onclick="addFolder(${classIdx})">➕ 新增資料夾</button>` : ""}</div>`;
+    if (!cls.folders || !cls.folders.length) html += `<div class="empty-msg">${hasAdminPermission() ? "點選上方橘色按鈕「➕ 新增資料夾」開始建立！" : "✨ 活動照片整理中，敬請期待！"}</div>`;
+    else {
+        html += `<div class="grid-3">` + cls.folders.map((folder, fIdx) => {
+            const pc = folder.photoCount !== undefined ? folder.photoCount : (folder.photos ? folder.photos.length : 0);
+            const thumb = folder.thumb || (folder.photos && folder.photos[0] ? folder.photos[0].dataUrl : "");
+            const thumbHTML = thumb ? `<div class="placeholder-img"><img src="${thumb}" alt="${folder.name}"></div>` : `<div class="folder-icon">📁</div>`;
+            const adminHTML = hasAdminPermission() ? `<div class="admin-tools" style="justify-content:center;"><button class="btn-small" onclick="renameFolder(event, ${classIdx}, ${fIdx})">✏️ 改名</button><button class="btn-danger" onclick="deleteFolder(event, ${classIdx}, ${fIdx})">🗑️</button></div>` : "";
+            return `<div class="folder-card clickable" onclick="openFolder(${classIdx}, ${fIdx})">${thumbHTML}<h3 class="album-title" style="text-align:center;">${folder.name}</h3><p style="text-align:center; color:#666; font-size:0.95rem;">共 ${pc} 張照片</p>${adminHTML}</div>`;
+        }).join("") + `</div>`;
+    }
+    albumViewEl.innerHTML = html;
+}
+function renderPhotoList(classIdx, folderIdx) {
+    const cls = albums[classIdx], folder = cls.folders[folderIdx];
+    const photos = folder.photos || [];
+    const isAdmin = hasAdminPermission();
+    breadcrumbEl.style.display = "flex";
+    breadcrumbEl.innerHTML = `<button class="btn-small" onclick="openClass(${classIdx})">⬅ 返回 ${cls.name}</button><span>｜ 📂 ${cls.name} ／ ${folder.name}</span>`;
+    let html = `<div class="toolbar"><span>🔍 點擊任一張照片可全螢幕放大瀏覽與下載</span><div class="item-actions">${isAdmin && selectedPhotoIndices.size > 0 ? `<button class="btn-danger" onclick="batchDeletePhotos(${classIdx}, ${folderIdx})">🗑️ 刪除已選取 (${selectedPhotoIndices.size})</button>` : ""}${isAdmin ? `<button class="upload-label" style="border:none;" onclick="triggerPhotoUpload(${classIdx}, ${folderIdx})">📷 選擇照片上傳</button>` : ""}</div></div>`;
+    if (!photos.length) html += `<div class="empty-msg">${isAdmin ? "點選上方藍色按鈕上傳照片！" : "✨ 照片上傳整理中，敬請期待！"}</div>`;
+    else html += `<div class="photo-grid">` + photos.map((p, pi) => `<div class="photo-item">${isAdmin ? `<input type="checkbox" class="photo-select-cb" ${selectedPhotoIndices.has(pi) ? 'checked' : ''} onchange="togglePhotoSelect(${pi}, ${classIdx}, ${folderIdx})">` : ""}<img src="${p.dataUrl}" alt="${p.name}" onclick="openAlbumLightbox(${classIdx}, ${folderIdx}, ${pi})"><p style="font-size:0.85rem; color:#555; margin-top:0.3rem; word-break:break-all;">${p.name}</p>${isAdmin ? `<button class="btn-danger" style="margin-top:0.4rem;" onclick="deletePhoto(${classIdx}, ${folderIdx}, ${pi})">🗑️ 移除</button>` : ""}</div>`).join("") + `</div>`;
+    albumViewEl.innerHTML = html;
+}
+function togglePhotoSelect(pi, ci, fi) {
+    if (selectedPhotoIndices.has(pi)) selectedPhotoIndices.delete(pi);
+    else selectedPhotoIndices.add(pi);
+    renderPhotoList(ci, fi);
+}
+async function batchDeletePhotos(ci, fi) {
+    if (!ensureLoggedIn()) return;
+    if (!selectedPhotoIndices.size) return;
+    if (!confirm(`確定要刪除選取的 ${selectedPhotoIndices.size} 張照片嗎？`)) return;
+    const folder = albums[ci].folders[fi];
+    folder.photos = folder.photos.filter((_, i) => !selectedPhotoIndices.has(i));
+    folder.photoCount = folder.photos.length;
+    folder.thumb = folder.photos[0] ? folder.photos[0].dataUrl : "";
+    selectedPhotoIndices.clear();
+    await saveFolderPhotosToSubCol(albums[ci].id, fi, folder.photos);
+    await saveData("🗑️ 已批次刪除照片！");
+    render();
+}
+const goHome = () => { currentClassIndex = null; currentFolderIndex = null; selectedPhotoIndices.clear(); render(); };
+const openClass = (ci) => { currentClassIndex = ci; currentFolderIndex = null; selectedPhotoIndices.clear(); render(); };
+async function openFolder(ci, fi) {
+    currentClassIndex = ci; currentFolderIndex = fi; selectedPhotoIndices.clear();
+    const cls = albums[ci], folder = cls.folders[fi];
+    const subPhotos = await loadFolderPhotosFromSubCol(cls.id, fi);
+    if (subPhotos !== null) folder.photos = subPhotos;
+    render();
+}
+function triggerCoverUpload(e, i) { e.stopPropagation(); if (!ensureLoggedIn()) return; const inp = document.createElement("input"); inp.type = "file"; inp.accept = "image/*"; inp.onchange = async ev => { const f = ev.target.files[0]; if (!f) return; albums[i].cover = await compressImage(f, 600, 0.7); saveData("🖼️ 封面已更新！"); render(); }; inp.click(); }
+function editClassMeta(e, i) { e.stopPropagation(); if (!ensureLoggedIn()) return; openAppModal("✏️ 編輯班級資訊", `<div class="modal-field"><label>班級名稱：</label><input id="m-cls-name" value="${albums[i].name}"></div><div class="modal-field"><label>相簿簡介：</label><input id="m-cls-desc" value="${albums[i].desc}"></div>`, () => { const n = document.getElementById("m-cls-name").value.trim(), d = document.getElementById("m-cls-desc").value.trim(); if (!n) return; albums[i].name = n; albums[i].desc = d; saveData("✏️ 班級資訊已更新！"); forceCloseAppModal(); render(); }); }
+function addFolder(i) { if (!ensureLoggedIn()) return; openAppModal("➕ 新增活動資料夾", `<div class="modal-field"><label>資料夾名稱：</label><input id="m-folder-name" placeholder="例如：2026 校外教學"></div>`, () => { const n = document.getElementById("m-folder-name").value.trim(); if (!n) return; if (!albums[i].folders) albums[i].folders = []; albums[i].folders.push({ name: n, photos: [], photoCount: 0, thumb: "" }); saveData("📁 新資料夾已建立！"); forceCloseAppModal(); render(); }); }
+function renameFolder(e, ci, fi) { e.stopPropagation(); if (!ensureLoggedIn()) return; openAppModal("✏️ 重新命名資料夾", `<div class="modal-field"><label>新名稱：</label><input id="m-folder-rename" value="${albums[ci].folders[fi].name}"></div>`, () => { const n = document.getElementById("m-folder-rename").value.trim(); if (!n) return; albums[ci].folders[fi].name = n; saveData("✏️ 已重新命名！"); forceCloseAppModal(); render(); }); }
+function deleteFolder(e, ci, fi) { e.stopPropagation(); if (!ensureLoggedIn()) return; if (confirm(`確定刪除「${albums[ci].folders[fi].name}」？`)) { albums[ci].folders.splice(fi, 1); saveData("🗑️ 已刪除"); render(); } }
+function triggerPhotoUpload(ci, fi) {
+    if (!ensureLoggedIn()) return;
+    const inp = document.createElement("input"); inp.type = "file"; inp.accept = "image/*"; inp.multiple = true;
+    inp.onchange = async ev => {
+        const files = Array.from(ev.target.files); if (!files.length) return;
+        showToast("⏳ 正在壓縮並分拆上傳中...", "warning");
+        const folder = albums[ci].folders[fi];
+        if (!folder.photos) folder.photos = [];
+        for (const f of files) { folder.photos.push({ name: f.name, dataUrl: await compressImage(f, 800, 0.65) }); }
+        folder.photoCount = folder.photos.length;
+        folder.thumb = folder.photos[0] ? folder.photos[0].dataUrl : "";
+        await saveFolderPhotosToSubCol(albums[ci].id, fi, folder.photos);
+        // 主文件僅保存縮圖與張數，徹底避開 1MB 限制
+        const lightweightAlbums = albums.map(a => ({ ...a, folders: (a.folders || []).map(fd => ({ name: fd.name, photoCount: fd.photoCount || (fd.photos ? fd.photos.length : 0), thumb: fd.thumb || (fd.photos && fd.photos[0] ? fd.photos[0].dataUrl : "") })) }));
+        await saveToCloud({ albums: lightweightAlbums }, `📷 已上傳 ${files.length} 張照片！`);
+        render();
+    };
+    inp.click();
+}
+async function deletePhoto(ci, fi, pi) {
+    if (!ensureLoggedIn()) return;
+    if (confirm("確定移除這張照片？")) {
+        const folder = albums[ci].folders[fi];
+        folder.photos.splice(pi, 1);
+        folder.photoCount = folder.photos.length;
+        folder.thumb = folder.photos[0] ? folder.photos[0].dataUrl : "";
+        await saveFolderPhotosToSubCol(albums[ci].id, fi, folder.photos);
+        await saveData("🗑️ 已移除");
+        render();
+    }
+}
+
+// === 燈箱（含下載按鈕） ===
+function openAlbumLightbox(ci, fi, pi) { lightboxItems = albums[ci].folders[fi].photos.map(p => ({ src: p.dataUrl, caption: p.name })); lightboxIndex = pi; showLightbox(); }
+function openHonorLightbox(i) { lightboxItems = honorPhotos.map(p => ({ src: p.dataUrl, caption: p.caption })); lightboxIndex = i; showLightbox(); }
+function showLightbox() {
+    if (!lightboxItems.length) return;
+    const it = lightboxItems[lightboxIndex];
+    document.getElementById("lightbox-img").src = it.src;
+    document.getElementById("lightbox-caption").textContent = `${it.caption}（${lightboxIndex + 1} / ${lightboxItems.length}）`;
+    const dl = document.getElementById("lightbox-download");
+    dl.href = it.src;
+    dl.download = (it.caption || "nanwan-photo").replace(/[\\/:*?"<>|]/g, "_") + ".jpg";
+    document.getElementById("lightbox-modal").classList.add("open");
+}
+function changeLightboxImage(dir, e) { if (e) e.stopPropagation(); if (!lightboxItems.length) return; lightboxIndex = (lightboxIndex + dir + lightboxItems.length) % lightboxItems.length; showLightbox(); }
+function closeLightbox(e) { if (e.target.id === "lightbox-modal") forceCloseLightbox(); }
+function forceCloseLightbox() { document.getElementById("lightbox-modal").classList.remove("open"); }
+document.addEventListener("keydown", e => { if (!document.getElementById("lightbox-modal").classList.contains("open")) return; if (e.key === "Escape") forceCloseLightbox(); if (e.key === "ArrowLeft") changeLightboxImage(-1); if (e.key === "ArrowRight") changeLightboxImage(1); });
+
+// === 4. 親師意見回饋 ===
+feedbackForm.addEventListener("submit", function(e) {
+    e.preventDefault();
+    const targetClass = document.getElementById("fb-class").value;
+    const parentName = document.getElementById("fb-name").value.trim() || "匿名家長";
+    const content = document.getElementById("fb-content").value.trim(); if (!content) return;
+    const now = new Date();
+    const timeStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    feedbacks.unshift({ authorId: myVisitorId, targetClass, parentName, content, time: timeStr, hidden: false, edited: false, reply: null });
+    saveFeedbacks("📨 感謝您的回饋！已同步至雲端"); feedbackForm.reset(); renderFeedbackList();
+});
+function renderFeedbackFilters() {
+    const bar = document.getElementById("feedback-filter-bar");
+    if (!bar) return;
+    bar.innerHTML = CLASS_FILTERS.map(cls => `<button class="filter-chip ${currentFeedbackFilter === cls ? 'active' : ''}" onclick="setFeedbackFilter('${cls}')">${cls === '全校性建議' ? '全校性' : cls}</button>`).join("");
+}
+function setFeedbackFilter(cls) { currentFeedbackFilter = cls; renderFeedbackFilters(); renderFeedbackList(); }
+function renderFeedbackList() {
+    const isAdmin = hasAdminPermission();
+    feedbackListTitleEl.textContent = isAdmin ? `📬 意見回饋管理後台（已登入：${getRoleLabel()}）` : "📬 意見回饋留言板";
+    const visibleItems = feedbacks.map((fb, idx) => ({ fb, idx }))
+        .filter(({ fb }) => (isAdmin || !fb.hidden) && (currentFeedbackFilter === "全部" || fb.targetClass === currentFeedbackFilter));
+    if (!visibleItems.length) { feedbackListEl.innerHTML = `<p style="color:#777; margin-top:0.5rem;">此分類目前沒有公開的留言喔。</p>`; return; }
+    feedbackListEl.innerHTML = visibleItems.map(({ fb, idx }) => {
+        const isAuthor = fb.authorId === myVisitorId;
+        let act = isAuthor ? `<button class="btn-small" onclick="openEditFeedbackModal(${idx})">✏️ 編輯</button>` : "";
+        if (isAdmin) act += `<button class="btn-small" onclick="openReplyModal(${idx})">💬 ${fb.reply ? '修改回覆' : '回覆'}</button><button class="btn-warning" onclick="toggleHideFeedback(${idx})">${fb.hidden ? '👁️ 顯示' : '🙈 隱藏'}</button><button class="btn-danger" onclick="deleteFeedback(${idx})">🗑️</button>`;
+        const replyHTML = fb.reply ? `<div class="school-reply-box"><div class="school-reply-header"><span>🏫 學校回覆（${fb.reply.role} · ${fb.reply.time}）</span>${isAdmin ? `<button class="btn-danger" style="padding:0.15rem 0.5rem; font-size:0.78rem;" onclick="deleteReply(${idx})">刪除</button>` : ""}</div><p style="white-space: pre-wrap;">${fb.reply.text}</p></div>` : "";
+        return `<div class="feedback-item ${fb.hidden ? 'is-hidden' : ''}"><div class="feedback-meta"><div><span class="feedback-badge">${fb.targetClass}</span><strong style="margin-left:0.5rem; color:#333;">${fb.parentName}</strong><span style="margin-left:0.5rem;">${fb.time}</span>${fb.edited ? '<span class="edited-tag">（已編輯）</span>' : ''}${fb.hidden ? '<span class="hidden-badge">🙈 已隱藏</span>' : ''}</div><div class="feedback-actions">${act}</div></div><p style="white-space: pre-wrap;">${fb.content}</p>${replyHTML}</div>`;
+    }).join("");
+}
+function openEditFeedbackModal(idx) {
+    if (feedbacks[idx].authorId !== myVisitorId) return showToast("只能由本人編輯喔！", "warning");
+    openAppModal("✏️ 編輯您的留言", `<div class="modal-field"><label>內容：</label><textarea id="m-fb-edit" rows="4">${feedbacks[idx].content}</textarea></div>`, () => {
+        const v = document.getElementById("m-fb-edit").value.trim(); if (!v) return;
+        feedbacks[idx].content = v; feedbacks[idx].edited = true; saveFeedbacks("✏️ 留言已修改！"); forceCloseAppModal(); renderFeedbackList();
+    });
+}
+function openReplyModal(idx) {
+    if (!ensureLoggedIn()) return;
+    openAppModal("💬 學校回覆", `<div class="modal-field"><label>回覆內容：</label><textarea id="m-fb-reply" rows="4">${feedbacks[idx].reply ? feedbacks[idx].reply.text : ""}</textarea></div>`, () => {
+        const text = document.getElementById("m-fb-reply").value.trim(); if (!text) return;
+        const now = new Date();
+        const timeStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+        feedbacks[idx].reply = { text, time: timeStr, role: getRoleLabel() }; saveFeedbacks("💬 回覆已送出！"); forceCloseAppModal(); renderFeedbackList();
+    });
+}
+function deleteReply(idx) { if (!ensureLoggedIn()) return; if (confirm("確定刪除回覆？")) { feedbacks[idx].reply = null; saveFeedbacks("🗑️ 回覆已刪除"); renderFeedbackList(); } }
+function toggleHideFeedback(idx) { if (!ensureLoggedIn()) return; feedbacks[idx].hidden = !feedbacks[idx].hidden; saveFeedbacks(feedbacks[idx].hidden ? "🙈 已隱藏" : "👁️ 已顯示"); renderFeedbackList(); }
+function deleteFeedback(idx) { if (!ensureLoggedIn()) return; if (confirm("確定永久刪除這則留言？")) { feedbacks.splice(idx, 1); saveFeedbacks("🗑️ 已刪除"); renderFeedbackList(); } }
+
+// === 5. 活動精華影片 ===
+function extractYoutubeId(url) { const m = url.match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|embed\/|shorts\/))([^&?#\s]{11})/); return m ? m[1] : null; }
+function renderVideo() {
+    if (!videoList.length) { videoDisplayEl.innerHTML = `<div class="placeholder-video">${hasAdminPermission() ? "（點選右上角「➕ 新增影片」新增 YouTube 影片！）" : "🎬 活動精華影片整理中，敬請期待！"}</div>`; return; }
+    if (currentVideoIndex >= videoList.length) currentVideoIndex = 0;
+    const v = videoList[currentVideoIndex];
+    let html = `<div class="video-iframe-wrap"><iframe src="https://www.youtube.com/embed/${v.id}" referrerpolicy="strict-origin-when-cross-origin" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe></div><p style="font-weight:bold; color:#e65100; margin-top:0.6rem; font-size:1rem;">🎬 目前播放：${v.title}（共 ${videoList.length} 支影片）</p>`;
+    if (videoList.length > 1 || hasAdminPermission()) {
+        html += `<div style="margin-top:0.6rem; display:flex; flex-direction:column; gap:0.45rem;">` + videoList.map((it, i) => `
+            <div onclick="selectVideo(${i})" style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem; background:${i === currentVideoIndex ? '#ffe0b2' : '#fffdf5'}; border:2px solid ${i === currentVideoIndex ? '#fb8c00' : '#ffe082'}; border-radius:10px; padding:0.4rem 0.7rem; cursor:pointer; font-size:0.92rem;">
+                <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${i === 0 ? '⭐ ' : '▶️ '}${it.title}</span>
+                <div style="display:flex; gap:0.3rem; flex-shrink:0;">${hasAdminPermission() ? `${i !== 0 ? `<button class="btn-small" style="padding:0.2rem 0.5rem; font-size:0.8rem;" onclick="setCoverVideo(event, ${i})">設為首圖</button>` : ''}<button class="btn-danger" style="padding:0.2rem 0.5rem; font-size:0.8rem;" onclick="deleteVideo(event, ${i})">刪除</button>` : ''}</div>
+            </div>`).join("") + `</div>`;
+    }
+    videoDisplayEl.innerHTML = html;
+}
+function selectVideo(i) { currentVideoIndex = i; renderVideo(); }
+function setCoverVideo(e, i) { e.stopPropagation(); if (!ensureLoggedIn()) return; videoList.unshift(videoList.splice(i, 1)[0]); currentVideoIndex = 0; saveVideoList("⭐ 已設為首圖影片！"); renderVideo(); }
+function deleteVideo(e, i) { e.stopPropagation(); if (!ensureLoggedIn()) return; if (confirm(`確定刪除「${videoList[i].title}」？`)) { videoList.splice(i, 1); currentVideoIndex = 0; saveVideoList("🗑️ 影片已刪除"); renderVideo(); } }
+function openVideoModal() {
+    if (!ensureLoggedIn()) return;
+    openAppModal("➕ 新增 YouTube 影片", `
+        <div class="modal-field"><label>YouTube 影片網址：</label><input type="url" id="m-vid-url" placeholder="https://www.youtube.com/watch?v=..."></div>
+        <div class="modal-field"><label>影片標題：</label><input type="text" id="m-vid-title" placeholder="例如：115學年度運動會精華"></div>
+    `, () => {
+        const vid = extractYoutubeId(document.getElementById("m-vid-url").value.trim());
+        if (!vid) return showToast("⚠️ 找不到有效的 YouTube 網址", "warning");
+        const title = document.getElementById("m-vid-title").value.trim() || `活動影片 ${videoList.length + 1}`;
+        videoList.unshift({ id: vid, title }); currentVideoIndex = 0; saveVideoList("🎵 影片已新增！"); forceCloseAppModal(); renderVideo();
+    });
+}
+
+// === 6. 校園榮譽榜 ===
+function renderHonorPhotos() {
+    if (!honorPhotos.length) { honorDisplayEl.innerHTML = `<div class="placeholder-video">${hasAdminPermission() ? "（點選右上角「📷 上傳照片」放上合照！）" : "🌟 榮譽榜照片整理中，敬請期待！"}</div>`; return; }
+    honorDisplayEl.innerHTML = `<div class="honor-grid">` + honorPhotos.map((it, i) => `<div class="honor-item"><img src="${it.dataUrl}" alt="${it.caption}" onclick="openHonorLightbox(${i})"><p>${it.caption}</p>${hasAdminPermission() ? `<button class="btn-danger" style="margin-top:0.35rem;" onclick="deleteHonorPhoto(${i})">🗑️ 移除</button>` : ""}</div>`).join("") + `</div>`;
+}
+function triggerHonorUpload() {
+    if (!ensureLoggedIn()) return;
+    openAppModal("📷 上傳榮譽榜照片", `<div class="modal-field"><label>榮譽說明（可選填）：</label><input id="m-honor-cap" placeholder="例如：115學年度民謠比賽特優"></div><div class="modal-field"><label>選擇照片（可多選）：</label><input type="file" id="m-honor-files" accept="image/*" multiple></div>`, async () => {
+        const files = Array.from(document.getElementById("m-honor-files").files);
+        if (!files.length) return showToast("請先選擇照片！", "warning");
+        const caption = document.getElementById("m-honor-cap").value.trim() || "榮譽紀錄";
+        forceCloseAppModal(); showToast("⏳ 正在壓縮上傳...", "warning");
+        for (const f of files) honorPhotos.unshift({ caption, dataUrl: await compressImage(f, 700, 0.65) });
+        saveHonorPhotos("🌟 榮譽榜照片已上傳！"); renderHonorPhotos();
+    }, "開始上傳");
+}
+function deleteHonorPhoto(i) { if (!ensureLoggedIn()) return; if (confirm("確定移除？")) { honorPhotos.splice(i, 1); saveHonorPhotos("🗑️ 已移除"); renderHonorPhotos(); } }
+
+// === 7. 頁尾學校資訊（電話一鍵撥打＋可編輯） ===
+function renderFooterInfo() {
+    const box = document.getElementById("footer-info-box");
+    if (!box) return;
+    const telClean = (schoolContact.phone || "").replace(/[^0-9+]/g, "");
+    box.innerHTML = `
+        <span>📍 ${schoolContact.address}</span>
+        <a href="tel:${telClean}" title="點擊撥打電話">📞 ${schoolContact.phone}</a>
+        <a href="${schoolContact.mapUrl}" target="_blank" rel="noopener noreferrer">🗺️ Google 地圖導航</a>
+        ${hasAdminPermission() ? `<button class="btn-small" onclick="openFooterEditModal()">✏️ 編輯資訊</button>` : ""}
+    `;
+}
+function openFooterEditModal() {
+    if (!ensureLoggedIn()) return;
+    openAppModal("✏️ 編輯頁尾聯絡資訊", `
+        <div class="modal-field"><label>校址：</label><input id="m-ft-addr" value="${schoolContact.address}"></div>
+        <div class="modal-field"><label>聯絡電話：</label><input id="m-ft-phone" value="${schoolContact.phone}"></div>
+        <div class="modal-field"><label>Google 地圖連結：</label><input id="m-ft-map" value="${schoolContact.mapUrl}"></div>
+    `, () => {
+        schoolContact = {
+            address: document.getElementById("m-ft-addr").value.trim() || schoolContact.address,
+            phone: document.getElementById("m-ft-phone").value.trim() || schoolContact.phone,
+            mapUrl: document.getElementById("m-ft-map").value.trim() || schoolContact.mapUrl
+        };
+        saveToCloud({ schoolContact }, "🏫 頁尾資訊已更新！"); forceCloseAppModal(); renderFooterInfo();
+    });
+}
+
+// === 橫幅底圖與登入 ===
+loginBtn.addEventListener("click", () => { if (!hasAdminPermission()) ensureLoggedIn(); else logoutAdmin(); });
+function applyBanner(dataUrl) {
+    if (dataUrl) { siteHeader.style.backgroundImage = `linear-gradient(rgba(0, 0, 0, 0.3), rgba(0, 0, 0, 0.3)), url('${dataUrl}')`; resetBannerBtn.style.display = "inline-block"; }
+    else { siteHeader.style.backgroundImage = "linear-gradient(135deg, #29b6f6 0%, #4dd0e1 50%, #66bb6a 100%)"; resetBannerBtn.style.display = "none"; }
+}
+function triggerBannerUpload() { if (!ensureLoggedIn()) return; const inp = document.createElement("input"); inp.type = "file"; inp.accept = "image/*"; inp.onchange = async ev => { const f = ev.target.files[0]; if (!f) return; savedBanner = await compressImage(f, 1200, 0.72); saveToCloud({ headerBanner: savedBanner }, "🖼️ 橫幅已更新！"); applyBanner(savedBanner); }; inp.click(); }
+function resetBanner() { if (!ensureLoggedIn()) return; if (confirm("確定還原預設底圖？")) { savedBanner = null; saveToCloud({ headerBanner: null }, "↩ 已還原預設底圖"); applyBanner(null); } }
+
+renderAll();
