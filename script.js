@@ -14,13 +14,13 @@ const siteDocRef = db.collection("nanwanSite").doc("data");
 const photosColRef = db.collection("nanwanPhotos"); // 獨立照片集合，防 1MB 單檔塞爆
 const cloudStatusEl = document.getElementById("cloud-status");
 
-// === 密碼安全雜湊 (SHA-256) ===
-// 預設密碼仍為 nanwan2026（管理者）與 agent2026（代理管理者），登入後可點「修改密碼」直接變更
-const DEFAULT_HASHES = {
-    admin: "6a30b2d6f5b93a598762c3f6f17f9e0a6a3f87e65f17c10c5f0b7e91f13d8276", // nanwan2026
-    proxy: "c9b8f3a1d2e4c5b6a7f8e9d0c1b2a3f4e5d6c7b8a9f0e1d2c3b4a5f6e7d8c9b0"
+// === 帳號與密碼安全驗證 (SHA-256) ===
+// 預設管理者：帳號 admin / 密碼 nanwan2026
+// 預設代理管理者：帳號 proxy / 密碼 agent2026
+let authCredentials = {
+    admin: { user: "admin", passHash: null },
+    proxy: { user: "proxy", passHash: null }
 };
-let passwordHashes = { admin: null, proxy: null };
 
 async function sha256(str) {
     const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(str));
@@ -120,7 +120,7 @@ let currentFeedbackFilter = "全部";
 let currentRole = null;
 let currentClassIndex = null;
 let currentFolderIndex = null;
-let selectedPhotoIndices = new Set(); // 批次刪除勾選紀錄
+let selectedPhotoIndices = new Set();
 let lightboxItems = [];
 let lightboxIndex = 0;
 
@@ -182,14 +182,11 @@ const saveFeedbacks = (m) => saveToCloud({ feedbacks }, m);
 const saveHonorPhotos = (m) => saveToCloud({ honorPhotos }, m);
 const saveVideoList = (m) => saveToCloud({ videoList }, m);
 
-// 獨立照片文件讀寫（防單一文件 1MB 上限）
 async function saveFolderPhotosToSubCol(classId, folderIdx, photos) {
-    const docId = `c${classId}_f${folderIdx}`;
-    await photosColRef.doc(docId).set({ photos, updatedAt: Date.now() });
+    await photosColRef.doc(`c${classId}_f${folderIdx}`).set({ photos, updatedAt: Date.now() });
 }
 async function loadFolderPhotosFromSubCol(classId, folderIdx) {
-    const docId = `c${classId}_f${folderIdx}`;
-    const snap = await photosColRef.doc(docId).get();
+    const snap = await photosColRef.doc(`c${classId}_f${folderIdx}`).get();
     return snap.exists ? (snap.data().photos || []) : null;
 }
 
@@ -208,7 +205,11 @@ siteDocRef.onSnapshot((doc) => {
         if (d.videoList) videoList = d.videoList;
         if (d.headerBanner !== undefined) savedBanner = d.headerBanner;
         if (d.schoolContact) schoolContact = d.schoolContact;
-        if (d.passwordHashes) passwordHashes = d.passwordHashes;
+        if (d.authCredentials) authCredentials = d.authCredentials;
+        else if (d.passwordHashes) {
+            if (d.passwordHashes.admin) authCredentials.admin.passHash = d.passwordHashes.admin;
+            if (d.passwordHashes.proxy) authCredentials.proxy.passHash = d.passwordHashes.proxy;
+        }
     } else {
         saveToCloud({ newsList, calendarText, formLinks, infoLinks, albums, feedbacks, honorPhotos, videoList, schoolContact }, "");
     }
@@ -263,47 +264,65 @@ function triggerImportBackup() {
     input.click();
 }
 
-// === 權限驗證與修改密碼 ===
+// === 帳號＋密碼登入驗證與修改 ===
 function ensureLoggedIn() {
     if (hasAdminPermission()) return true;
     openAppModal("🔐 管理者 / 代理管理者登入", `
         <div class="modal-field">
-            <label>請輸入管理密碼：</label>
-            <input type="password" id="modal-pwd-input" placeholder="請輸入管理密碼">
+            <label>管理帳號：</label>
+            <input type="text" id="modal-user-input" placeholder="請輸入帳號（例如 admin）" autocomplete="username">
+        </div>
+        <div class="modal-field">
+            <label>管理密碼：</label>
+            <input type="password" id="modal-pwd-input" placeholder="請輸入密碼" autocomplete="current-password">
         </div>
     `, async () => {
+        const user = document.getElementById("modal-user-input").value.trim();
         const pwd = document.getElementById("modal-pwd-input").value;
+        if (!user || !pwd) return showToast("⚠️ 請同時輸入帳號與密碼", "warning");
         const h = await sha256(pwd);
-        const adminOk = passwordHashes.admin ? h === passwordHashes.admin : pwd === atob("bmFud2FuMjAyNg==");
-        const proxyOk = passwordHashes.proxy ? h === passwordHashes.proxy : pwd === atob("YWdlbnQyMDI2");
-        if (adminOk) { forceCloseAppModal(); setLoginRole("admin"); }
-        else if (proxyOk) { forceCloseAppModal(); setLoginRole("proxy"); }
-        else showToast("❌ 密碼錯誤，請再試一次", "error");
+
+        const adminUserOk = user === (authCredentials.admin?.user || "admin");
+        const adminPassOk = authCredentials.admin?.passHash ? h === authCredentials.admin.passHash : pwd === atob("bmFud2FuMjAyNg==");
+
+        const proxyUserOk = user === (authCredentials.proxy?.user || "proxy");
+        const proxyPassOk = authCredentials.proxy?.passHash ? h === authCredentials.proxy.passHash : pwd === atob("YWdlbnQyMDI2");
+
+        if (adminUserOk && adminPassOk) { forceCloseAppModal(); setLoginRole("admin"); }
+        else if (proxyUserOk && proxyPassOk) { forceCloseAppModal(); setLoginRole("proxy"); }
+        else showToast("❌ 帳號或密碼錯誤，請再試一次", "error");
     }, "登入");
-    setTimeout(() => document.getElementById("modal-pwd-input")?.focus(), 100);
+    setTimeout(() => document.getElementById("modal-user-input")?.focus(), 100);
     return false;
 }
 function openChangePasswordModal() {
     if (!ensureLoggedIn()) return;
-    openAppModal("🔑 修改管理密碼", `
+    openAppModal("🔑 修改帳號與密碼", `
         <div class="modal-field">
-            <label>要修改哪一組密碼？</label>
+            <label>要修改哪一組身分？</label>
             <select id="m-pwd-role">
-                <option value="admin">管理者密碼</option>
-                <option value="proxy">代理管理者密碼</option>
+                <option value="admin">管理者</option>
+                <option value="proxy">代理管理者</option>
             </select>
         </div>
         <div class="modal-field">
-            <label>輸入新密碼（至少 6 碼）：</label>
+            <label>新帳號（留空則保留原帳號）：</label>
+            <input type="text" id="m-user-new" placeholder="例如：amy_admin">
+        </div>
+        <div class="modal-field">
+            <label>新密碼（至少 6 碼）：</label>
             <input type="password" id="m-pwd-new" placeholder="請輸入新密碼">
         </div>
     `, async () => {
         const role = document.getElementById("m-pwd-role").value;
+        const newUser = document.getElementById("m-user-new").value.trim();
         const newPwd = document.getElementById("m-pwd-new").value.trim();
-        if (newPwd.length < 6) return showToast("⚠️ 密碼請至少輸入 6 個字元", "warning");
+        if (newPwd.length < 6) return showToast("⚠️ 新密碼請至少輸入 6 個字元", "warning");
         const newHash = await sha256(newPwd);
-        passwordHashes[role] = newHash;
-        await saveToCloud({ passwordHashes }, "🔑 密碼已安全更新並同步至雲端！");
+        if (!authCredentials[role]) authCredentials[role] = { user: role, passHash: null };
+        if (newUser) authCredentials[role].user = newUser;
+        authCredentials[role].passHash = newHash;
+        await saveToCloud({ authCredentials }, "🔑 帳號與密碼已安全更新並同步至雲端！");
         forceCloseAppModal();
     });
 }
@@ -330,7 +349,7 @@ function setLoginRole(role) {
     renderAll();
 }
 
-// === 1. 最新消息（含置頂＋搜尋＋一鍵複製到 LINE） ===
+// === 1. 最新消息 ===
 function renderNews() {
     const el = document.getElementById("news-list");
     const kw = (document.getElementById("news-search")?.value || "").trim().toLowerCase();
@@ -453,7 +472,7 @@ function openLinkModal(type, idx = null) {
 function deleteFormLink(idx) { if (!ensureLoggedIn()) return; if (confirm("確定刪除？")) { formLinks.splice(idx, 1); saveForms("🗑️ 已刪除"); renderCalendarAndForms(); } }
 function deleteInfoLink(idx) { if (!ensureLoggedIn()) return; if (confirm("確定刪除？")) { infoLinks.splice(idx, 1); saveInfoLinks("🗑️ 已刪除"); renderInfoLinks(); } }
 
-// === 3. 班級相簿（含獨立儲存防塞爆＋批次刪除） ===
+// === 3. 班級相簿（已修正：進入資料夾立即顯示上傳按鈕＋錯誤捕捉） ===
 function render() {
     if (currentClassIndex === null) renderClassList();
     else if (currentFolderIndex === null) renderFolderList(currentClassIndex);
@@ -510,18 +529,32 @@ async function batchDeletePhotos(ci, fi) {
     folder.photoCount = folder.photos.length;
     folder.thumb = folder.photos[0] ? folder.photos[0].dataUrl : "";
     selectedPhotoIndices.clear();
-    await saveFolderPhotosToSubCol(albums[ci].id, fi, folder.photos);
-    await saveData("🗑️ 已批次刪除照片！");
     render();
+    try {
+        await saveFolderPhotosToSubCol(albums[ci].id, fi, folder.photos);
+        await saveData("🗑️ 已批次刪除照片！");
+    } catch (e) {
+        console.error(e);
+        showToast("⚠️ 雲端同步失敗，請檢查 Firestore 規則", "error");
+    }
 }
 const goHome = () => { currentClassIndex = null; currentFolderIndex = null; selectedPhotoIndices.clear(); render(); };
 const openClass = (ci) => { currentClassIndex = ci; currentFolderIndex = null; selectedPhotoIndices.clear(); render(); };
 async function openFolder(ci, fi) {
-    currentClassIndex = ci; currentFolderIndex = fi; selectedPhotoIndices.clear();
-    const cls = albums[ci], folder = cls.folders[fi];
-    const subPhotos = await loadFolderPhotosFromSubCol(cls.id, fi);
-    if (subPhotos !== null) folder.photos = subPhotos;
-    render();
+    currentClassIndex = ci;
+    currentFolderIndex = fi;
+    selectedPhotoIndices.clear();
+    render(); // 立即切換畫面進去資料夾，保證一定看得到上傳按鈕
+    try {
+        const cls = albums[ci], folder = cls.folders[fi];
+        const subPhotos = await loadFolderPhotosFromSubCol(cls.id, fi);
+        if (subPhotos !== null) {
+            folder.photos = subPhotos;
+            render();
+        }
+    } catch (e) {
+        console.warn("讀取獨立相簿失敗，使用本地暫存：", e);
+    }
 }
 function triggerCoverUpload(e, i) { e.stopPropagation(); if (!ensureLoggedIn()) return; const inp = document.createElement("input"); inp.type = "file"; inp.accept = "image/*"; inp.onchange = async ev => { const f = ev.target.files[0]; if (!f) return; albums[i].cover = await compressImage(f, 600, 0.7); saveData("🖼️ 封面已更新！"); render(); }; inp.click(); }
 function editClassMeta(e, i) { e.stopPropagation(); if (!ensureLoggedIn()) return; openAppModal("✏️ 編輯班級資訊", `<div class="modal-field"><label>班級名稱：</label><input id="m-cls-name" value="${albums[i].name}"></div><div class="modal-field"><label>相簿簡介：</label><input id="m-cls-desc" value="${albums[i].desc}"></div>`, () => { const n = document.getElementById("m-cls-name").value.trim(), d = document.getElementById("m-cls-desc").value.trim(); if (!n) return; albums[i].name = n; albums[i].desc = d; saveData("✏️ 班級資訊已更新！"); forceCloseAppModal(); render(); }); }
@@ -530,20 +563,37 @@ function renameFolder(e, ci, fi) { e.stopPropagation(); if (!ensureLoggedIn()) r
 function deleteFolder(e, ci, fi) { e.stopPropagation(); if (!ensureLoggedIn()) return; if (confirm(`確定刪除「${albums[ci].folders[fi].name}」？`)) { albums[ci].folders.splice(fi, 1); saveData("🗑️ 已刪除"); render(); } }
 function triggerPhotoUpload(ci, fi) {
     if (!ensureLoggedIn()) return;
-    const inp = document.createElement("input"); inp.type = "file"; inp.accept = "image/*"; inp.multiple = true;
+    const inp = document.createElement("input");
+    inp.type = "file";
+    inp.accept = "image/*";
+    inp.multiple = true;
     inp.onchange = async ev => {
-        const files = Array.from(ev.target.files); if (!files.length) return;
-        showToast("⏳ 正在壓縮並分拆上傳中...", "warning");
+        const files = Array.from(ev.target.files);
+        if (!files.length) return;
+        showToast("⏳ 正在壓縮並上傳照片中...", "warning");
         const folder = albums[ci].folders[fi];
         if (!folder.photos) folder.photos = [];
-        for (const f of files) { folder.photos.push({ name: f.name, dataUrl: await compressImage(f, 800, 0.65) }); }
+        for (const f of files) {
+            folder.photos.push({ name: f.name, dataUrl: await compressImage(f, 800, 0.65) });
+        }
         folder.photoCount = folder.photos.length;
         folder.thumb = folder.photos[0] ? folder.photos[0].dataUrl : "";
-        await saveFolderPhotosToSubCol(albums[ci].id, fi, folder.photos);
-        // 主文件僅保存縮圖與張數，徹底避開 1MB 限制
-        const lightweightAlbums = albums.map(a => ({ ...a, folders: (a.folders || []).map(fd => ({ name: fd.name, photoCount: fd.photoCount || (fd.photos ? fd.photos.length : 0), thumb: fd.thumb || (fd.photos && fd.photos[0] ? fd.photos[0].dataUrl : "") })) }));
-        await saveToCloud({ albums: lightweightAlbums }, `📷 已上傳 ${files.length} 張照片！`);
-        render();
+        render(); // 先把照片顯示在畫面上
+        try {
+            await saveFolderPhotosToSubCol(albums[ci].id, fi, folder.photos);
+            const lightweightAlbums = albums.map(a => ({
+                ...a,
+                folders: (a.folders || []).map(fd => ({
+                    name: fd.name,
+                    photoCount: fd.photoCount || (fd.photos ? fd.photos.length : 0),
+                    thumb: fd.thumb || (fd.photos && fd.photos[0] ? fd.photos[0].dataUrl : "")
+                }))
+            }));
+            await saveToCloud({ albums: lightweightAlbums }, `📷 已上傳 ${files.length} 張照片！`);
+        } catch (err) {
+            console.error(err);
+            showToast("⚠️ 照片已暫時顯示，但雲端同步失敗（請檢查 Firestore 規則是否已加入 nanwanPhotos）", "error");
+        }
     };
     inp.click();
 }
@@ -554,13 +604,18 @@ async function deletePhoto(ci, fi, pi) {
         folder.photos.splice(pi, 1);
         folder.photoCount = folder.photos.length;
         folder.thumb = folder.photos[0] ? folder.photos[0].dataUrl : "";
-        await saveFolderPhotosToSubCol(albums[ci].id, fi, folder.photos);
-        await saveData("🗑️ 已移除");
         render();
+        try {
+            await saveFolderPhotosToSubCol(albums[ci].id, fi, folder.photos);
+            await saveData("🗑️ 已移除");
+        } catch (e) {
+            console.error(e);
+            showToast("⚠️ 雲端同步失敗，請檢查 Firestore 規則", "error");
+        }
     }
 }
 
-// === 燈箱（含下載按鈕） ===
+// === 燈箱 ===
 function openAlbumLightbox(ci, fi, pi) { lightboxItems = albums[ci].folders[fi].photos.map(p => ({ src: p.dataUrl, caption: p.name })); lightboxIndex = pi; showLightbox(); }
 function openHonorLightbox(i) { lightboxItems = honorPhotos.map(p => ({ src: p.dataUrl, caption: p.caption })); lightboxIndex = i; showLightbox(); }
 function showLightbox() {
@@ -679,7 +734,7 @@ function triggerHonorUpload() {
 }
 function deleteHonorPhoto(i) { if (!ensureLoggedIn()) return; if (confirm("確定移除？")) { honorPhotos.splice(i, 1); saveHonorPhotos("🗑️ 已移除"); renderHonorPhotos(); } }
 
-// === 7. 頁尾學校資訊（電話一鍵撥打＋可編輯） ===
+// === 7. 頁尾學校資訊 ===
 function renderFooterInfo() {
     const box = document.getElementById("footer-info-box");
     if (!box) return;
