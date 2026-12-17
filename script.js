@@ -14,12 +14,26 @@ const siteDocRef = db.collection("nanwanSite").doc("data");
 const photosColRef = db.collection("nanwanPhotos"); // 獨立照片集合，防 1MB 單檔塞爆
 const cloudStatusEl = document.getElementById("cloud-status");
 
-// === 帳號與密碼安全驗證 (SHA-256) ===
-// 預設管理者：帳號 admin / 密碼 nanwan2026
-// 預設代理管理者：帳號 proxy / 密碼 agent2026
+// === 角色與帳號密碼安全驗證 (SHA-256) ===
+const TEACHER_DEFAULT_PASS_B64 = "dGVhY2hlcjIwMjY="; // teacher2026
+const TEACHER_ROLE_MAP = {
+    teacher_1d: { defaultUser: "class1d", className: "一年丁班", classIndex: 0 },
+    teacher_2d: { defaultUser: "class2d", className: "二年丁班", classIndex: 1 },
+    teacher_3e: { defaultUser: "class3e", className: "三年戊班", classIndex: 2 },
+    teacher_4e: { defaultUser: "class4e", className: "四年戊班", classIndex: 3 },
+    teacher_5e: { defaultUser: "class5e", className: "五年戊班", classIndex: 4 },
+    teacher_6f: { defaultUser: "class6f", className: "六年己班", classIndex: 5 }
+};
+
 let authCredentials = {
     admin: { user: "admin", passHash: null },
-    proxy: { user: "proxy", passHash: null }
+    proxy: { user: "proxy", passHash: null },
+    teacher_1d: { user: "class1d", passHash: null },
+    teacher_2d: { user: "class2d", passHash: null },
+    teacher_3e: { user: "class3e", passHash: null },
+    teacher_4e: { user: "class4e", passHash: null },
+    teacher_5e: { user: "class5e", passHash: null },
+    teacher_6f: { user: "class6f", passHash: null }
 };
 
 async function sha256(str) {
@@ -131,6 +145,7 @@ const loginBtn = document.getElementById("btn-login");
 const authStatusEl = document.getElementById("auth-status");
 const adminBannerEl = document.getElementById("admin-banner");
 const adminBannerTextEl = document.getElementById("admin-banner-text");
+const adminBannerActionsEl = document.querySelector(".admin-banner-actions");
 const feedbackForm = document.getElementById("feedback-form");
 const feedbackListEl = document.getElementById("feedback-list");
 const feedbackListTitleEl = document.getElementById("feedback-list-title");
@@ -139,8 +154,27 @@ const honorDisplayEl = document.getElementById("honor-display");
 const siteHeader = document.getElementById("site-header");
 const resetBannerBtn = document.getElementById("btn-reset-banner");
 
-function hasAdminPermission() { return currentRole === "admin" || currentRole === "proxy"; }
-function getRoleLabel() { return currentRole === "admin" ? "管理者" : (currentRole === "proxy" ? "代理管理者" : ""); }
+// === 權限判斷 ===
+function isSuperAdmin() { return currentRole === "admin" || currentRole === "proxy"; }
+function isTeacher() { return Boolean(currentRole && TEACHER_ROLE_MAP[currentRole]); }
+function hasAdminPermission() { return isSuperAdmin(); } // 全站管理權限（僅管理者與代理管理者）
+function isLoggedInAny() { return isSuperAdmin() || isTeacher(); }
+function canManageClass(classIndex) {
+    if (isSuperAdmin()) return true;
+    if (isTeacher() && TEACHER_ROLE_MAP[currentRole].classIndex === classIndex) return true;
+    return false;
+}
+function canManageFeedback(targetClass) {
+    if (isSuperAdmin()) return true;
+    if (isTeacher() && TEACHER_ROLE_MAP[currentRole].className === targetClass) return true;
+    return false;
+}
+function getRoleLabel() {
+    if (currentRole === "admin") return "管理者";
+    if (currentRole === "proxy") return "代理管理者";
+    if (isTeacher()) return `${TEACHER_ROLE_MAP[currentRole].className}導師`;
+    return "";
+}
 
 // === 圖片自動壓縮 ===
 function compressImage(file, maxWidth = 900, quality = 0.72) {
@@ -205,8 +239,9 @@ siteDocRef.onSnapshot((doc) => {
         if (d.videoList) videoList = d.videoList;
         if (d.headerBanner !== undefined) savedBanner = d.headerBanner;
         if (d.schoolContact) schoolContact = d.schoolContact;
-        if (d.authCredentials) authCredentials = d.authCredentials;
-        else if (d.passwordHashes) {
+        if (d.authCredentials) {
+            authCredentials = { ...authCredentials, ...d.authCredentials };
+        } else if (d.passwordHashes) {
             if (d.passwordHashes.admin) authCredentials.admin.passHash = d.passwordHashes.admin;
             if (d.passwordHashes.proxy) authCredentials.proxy.passHash = d.passwordHashes.proxy;
         }
@@ -264,16 +299,29 @@ function triggerImportBackup() {
     input.click();
 }
 
-// === 帳號＋密碼登入驗證與修改 ===
+// === 帳號＋密碼登入驗證（支援管理者、代理管理者、6 班導師） ===
 function ensureLoggedIn() {
-    if (hasAdminPermission()) return true;
-    openAppModal("🔐 管理者 / 代理管理者登入", `
+    if (isSuperAdmin()) return true;
+    openLoginModal();
+    return false;
+}
+function ensureCanManageClass(classIndex) {
+    if (canManageClass(classIndex)) return true;
+    if (isLoggedInAny()) {
+        showToast("⚠️ 權限不足：只能管理自己班級的相簿喔！", "warning");
+        return false;
+    }
+    openLoginModal();
+    return false;
+}
+function openLoginModal() {
+    openAppModal("🔐 校園後台登入（管理員 / 導師）", `
         <div class="modal-field">
-            <label>管理帳號：</label>
-            <input type="text" id="modal-user-input" placeholder="請輸入帳號（例如 admin）" autocomplete="username">
+            <label>帳號：</label>
+            <input type="text" id="modal-user-input" placeholder="例如 admin 或 class1d" autocomplete="username">
         </div>
         <div class="modal-field">
-            <label>管理密碼：</label>
+            <label>密碼：</label>
             <input type="password" id="modal-pwd-input" placeholder="請輸入密碼" autocomplete="current-password">
         </div>
     `, async () => {
@@ -282,22 +330,63 @@ function ensureLoggedIn() {
         if (!user || !pwd) return showToast("⚠️ 請同時輸入帳號與密碼", "warning");
         const h = await sha256(pwd);
 
+        // 檢查管理者
         const adminUserOk = user === (authCredentials.admin?.user || "admin");
         const adminPassOk = authCredentials.admin?.passHash ? h === authCredentials.admin.passHash : pwd === atob("bmFud2FuMjAyNg==");
+        if (adminUserOk && adminPassOk) { forceCloseAppModal(); setLoginRole("admin"); return; }
 
+        // 檢查代理管理者
         const proxyUserOk = user === (authCredentials.proxy?.user || "proxy");
         const proxyPassOk = authCredentials.proxy?.passHash ? h === authCredentials.proxy.passHash : pwd === atob("YWdlbnQyMDI2");
+        if (proxyUserOk && proxyPassOk) { forceCloseAppModal(); setLoginRole("proxy"); return; }
 
-        if (adminUserOk && adminPassOk) { forceCloseAppModal(); setLoginRole("admin"); }
-        else if (proxyUserOk && proxyPassOk) { forceCloseAppModal(); setLoginRole("proxy"); }
-        else showToast("❌ 帳號或密碼錯誤，請再試一次", "error");
+        // 檢查 6 位班級導師
+        for (const [roleKey, meta] of Object.entries(TEACHER_ROLE_MAP)) {
+            const cred = authCredentials[roleKey] || { user: meta.defaultUser, passHash: null };
+            const userOk = user === (cred.user || meta.defaultUser);
+            const passOk = cred.passHash ? h === cred.passHash : pwd === atob(TEACHER_DEFAULT_PASS_B64);
+            if (userOk && passOk) { forceCloseAppModal(); setLoginRole(roleKey); return; }
+        }
+
+        showToast("❌ 帳號或密碼錯誤，請再試一次", "error");
     }, "登入");
     setTimeout(() => document.getElementById("modal-user-input")?.focus(), 100);
-    return false;
 }
+
+// === 修改密碼（管理者可改自己/代理；導師可改自己） ===
 function openChangePasswordModal() {
-    if (!ensureLoggedIn()) return;
-    openAppModal("🔑 修改帳號與密碼", `
+    if (!isLoggedInAny()) return openLoginModal();
+    if (isTeacher()) {
+        const label = getRoleLabel();
+        openAppModal(`🔑 修改「${label}」密碼`, `
+            <div class="modal-field">
+                <label>您的帳號（固定）：</label>
+                <input type="text" value="${authCredentials[currentRole]?.user || TEACHER_ROLE_MAP[currentRole].defaultUser}" disabled>
+            </div>
+            <div class="modal-field">
+                <label>輸入新密碼（至少 6 碼）：</label>
+                <input type="password" id="m-pwd-new" placeholder="請輸入您的新密碼">
+            </div>
+            <div class="modal-field">
+                <label>再次確認新密碼：</label>
+                <input type="password" id="m-pwd-confirm" placeholder="請再輸入一次新密碼">
+            </div>
+        `, async () => {
+            const newPwd = document.getElementById("m-pwd-new").value.trim();
+            const confirmPwd = document.getElementById("m-pwd-confirm").value.trim();
+            if (newPwd.length < 6) return showToast("⚠️ 新密碼請至少輸入 6 個字元", "warning");
+            if (newPwd !== confirmPwd) return showToast("⚠️ 兩次輸入的密碼不一致", "warning");
+            const newHash = await sha256(newPwd);
+            if (!authCredentials[currentRole]) authCredentials[currentRole] = { user: TEACHER_ROLE_MAP[currentRole].defaultUser, passHash: null };
+            authCredentials[currentRole].passHash = newHash;
+            await saveToCloud({ authCredentials }, "🔑 您的密碼已更新並同步至雲端！");
+            forceCloseAppModal();
+        });
+        return;
+    }
+
+    // 管理者 / 代理管理者修改自己或彼此帳密
+    openAppModal("🔑 修改管理帳號與密碼", `
         <div class="modal-field">
             <label>要修改哪一組身分？</label>
             <select id="m-pwd-role">
@@ -326,25 +415,88 @@ function openChangePasswordModal() {
         forceCloseAppModal();
     });
 }
-function logoutAdmin() { setLoginRole(null); showToast("已登出管理模式", "warning"); }
+
+// === 後台專屬：還原導師密碼（預設還原為 teacher2026） ===
+function openResetTeacherPasswordModal() {
+    if (!ensureLoggedIn()) return;
+    const optionsHTML = Object.entries(TEACHER_ROLE_MAP)
+        .map(([k, v]) => `<option value="${k}">${v.className}導師（帳號：${authCredentials[k]?.user || v.defaultUser}）</option>`)
+        .join("");
+    openAppModal("🔄 還原導師預設密碼", `
+        <div class="modal-field">
+            <label>選擇要還原的班級導師：</label>
+            <select id="m-reset-role">
+                ${optionsHTML}
+                <option value="ALL">⚠️ 全部六個班級導師一次還原</option>
+            </select>
+        </div>
+        <p style="font-size:0.9rem; color:#555; line-height:1.5;">
+            還原後，密碼將會重設為預設密碼：<strong>teacher2026</strong>。<br>
+            導師登入後可隨時再自行修改成新密碼。
+        </p>
+    `, async () => {
+        const target = document.getElementById("m-reset-role").value;
+        if (target === "ALL") {
+            if (!confirm("確定要把全部六個班級導師的密碼都還原成 teacher2026 嗎？")) return;
+            for (const [k, v] of Object.entries(TEACHER_ROLE_MAP)) {
+                authCredentials[k] = { user: authCredentials[k]?.user || v.defaultUser, passHash: null };
+            }
+            await saveToCloud({ authCredentials }, "🔄 已將全部六位導師密碼還原為 teacher2026！");
+        } else {
+            const meta = TEACHER_ROLE_MAP[target];
+            authCredentials[target] = { user: authCredentials[target]?.user || meta.defaultUser, passHash: null };
+            await saveToCloud({ authCredentials }, `🔄 已還原「${meta.className}導師」密碼為 teacher2026！`);
+        }
+        forceCloseAppModal();
+    }, "確認還原");
+}
+
+function logoutAdmin() { setLoginRole(null); showToast("已登出系統", "warning"); }
 function setLoginRole(role) {
     currentRole = role;
     selectedPhotoIndices.clear();
-    const isAdmin = hasAdminPermission();
-    loginBtn.textContent = isAdmin ? `🔓 登出（${getRoleLabel()}）` : "🔐 管理者登入";
-    loginBtn.classList.toggle("logged-in", isAdmin);
-    adminBannerEl.style.display = isAdmin ? "flex" : "none";
-    if (isAdmin) {
-        adminBannerTextEl.textContent = `✅ 「${getRoleLabel()}」管理模式啟用中`;
-        authStatusEl.textContent = `✅ 已進入「${getRoleLabel()}」模式，您可點擊各區按鈕上傳照片或管理內容。`;
+    const superAdmin = isSuperAdmin();
+    const anyLogin = isLoggedInAny();
+
+    loginBtn.textContent = anyLogin ? `🔓 登出（${getRoleLabel()}）` : "🔐 管理者 / 導師登入";
+    loginBtn.classList.toggle("logged-in", anyLogin);
+    adminBannerEl.style.display = anyLogin ? "flex" : "none";
+
+    // 動態產生頂部綠色管理列按鈕
+    if (adminBannerActionsEl) {
+        if (superAdmin) {
+            adminBannerActionsEl.innerHTML = `
+                <button class="btn-small" onclick="openChangePasswordModal()">🔑 修改密碼</button>
+                <button class="btn-small" onclick="openResetTeacherPasswordModal()">🔄 導師密碼還原</button>
+                <button class="btn-small" onclick="exportBackupJSON()">💾 下載備份</button>
+                <button class="btn-small" onclick="triggerImportBackup()">📂 還原備份</button>
+                <button class="btn-danger" onclick="logoutAdmin()">🔓 登出</button>
+            `;
+        } else if (isTeacher()) {
+            adminBannerActionsEl.innerHTML = `
+                <button class="btn-small" onclick="openChangePasswordModal()">🔑 修改我的密碼</button>
+                <button class="btn-danger" onclick="logoutAdmin()">🔓 登出</button>
+            `;
+        }
+    }
+
+    if (superAdmin) {
+        adminBannerTextEl.textContent = `✅ 「${getRoleLabel()}」全站管理模式啟用中`;
+        authStatusEl.textContent = `✅ 已進入「${getRoleLabel()}」模式，您可管理全站公告、相簿與導師密碼。`;
         authStatusEl.style.color = "#2e7d32";
         showToast(`👋 歡迎「${getRoleLabel()}」登入！`, "success");
+    } else if (isTeacher()) {
+        const clsName = TEACHER_ROLE_MAP[role].className;
+        adminBannerTextEl.textContent = `✅ 「${clsName}導師」模式（可管理本班相簿與留言）`;
+        authStatusEl.textContent = `✅ 歡迎「${clsName}導師」，您可以直接點入「${clsName}」上傳照片或回覆本班留言。`;
+        authStatusEl.style.color = "#2e7d32";
+        showToast(`👋 歡迎「${clsName}導師」登入！`, "success");
     } else {
-        authStatusEl.textContent = "※ 點選班級即可進入瀏覽照片；若需上傳或管理，請從左側導覽欄「管理者登入」。";
+        authStatusEl.textContent = "※ 點選班級即可進入瀏覽照片；若需上傳或管理，請從左側導覽欄登入。";
         authStatusEl.style.color = "#555";
     }
     ["btn-add-news", "btn-edit-calendar", "btn-add-form", "btn-add-info"].forEach(id => {
-        document.getElementById(id).style.display = isAdmin ? "inline-block" : "none";
+        document.getElementById(id).style.display = superAdmin ? "inline-block" : "none";
     });
     renderAll();
 }
@@ -353,7 +505,7 @@ function setLoginRole(role) {
 function renderNews() {
     const el = document.getElementById("news-list");
     const kw = (document.getElementById("news-search")?.value || "").trim().toLowerCase();
-    const isAdmin = hasAdminPermission();
+    const isAdmin = isSuperAdmin();
     let list = newsList.map((n, idx) => ({ n, idx }))
         .filter(({ n }) => !kw || n.text.toLowerCase().includes(kw) || n.tag.toLowerCase().includes(kw) || n.date.includes(kw));
     list.sort((a, b) => (b.n.pinned ? 1 : 0) - (a.n.pinned ? 1 : 0));
@@ -428,7 +580,7 @@ function deleteNews(idx) { if (!ensureLoggedIn()) return; if (confirm("確定要
 function renderCalendarAndForms() {
     document.getElementById("calendar-display").textContent = calendarText;
     const formsEl = document.getElementById("forms-list");
-    const isAdmin = hasAdminPermission();
+    const isAdmin = isSuperAdmin();
     formsEl.innerHTML = formLinks.length ? formLinks.map((it, idx) => `
         <div class="form-link-row">
             <a href="${it.url}" target="_blank" rel="noopener noreferrer">${it.title}</a>
@@ -444,7 +596,7 @@ function openCalendarModal() {
 }
 function renderInfoLinks() {
     const el = document.getElementById("info-list");
-    const isAdmin = hasAdminPermission();
+    const isAdmin = isSuperAdmin();
     el.innerHTML = infoLinks.length ? infoLinks.map((it, idx) => `
         <li>
             <a href="${it.url}" target="_blank" rel="noopener noreferrer">${it.title}</a>
@@ -472,7 +624,7 @@ function openLinkModal(type, idx = null) {
 function deleteFormLink(idx) { if (!ensureLoggedIn()) return; if (confirm("確定刪除？")) { formLinks.splice(idx, 1); saveForms("🗑️ 已刪除"); renderCalendarAndForms(); } }
 function deleteInfoLink(idx) { if (!ensureLoggedIn()) return; if (confirm("確定刪除？")) { infoLinks.splice(idx, 1); saveInfoLinks("🗑️ 已刪除"); renderInfoLinks(); } }
 
-// === 3. 班級相簿（已修正：進入資料夾立即顯示上傳按鈕＋錯誤捕捉） ===
+// === 3. 班級相簿（導師僅可管理自己班級） ===
 function render() {
     if (currentClassIndex === null) renderClassList();
     else if (currentFolderIndex === null) renderFolderList(currentClassIndex);
@@ -482,23 +634,25 @@ function renderClassList() {
     breadcrumbEl.style.display = "none";
     albumViewEl.innerHTML = `<div class="grid-3">` + albums.map((album, index) => {
         const fc = album.folders ? album.folders.length : 0;
-        const coverHTML = album.cover ? `<img src="${album.cover}" alt="${album.name}">` : `<span>📷 ${hasAdminPermission() ? "尚未設定封面" : "精彩照片整理中"}<br>（共 ${fc} 個資料夾）</span>`;
-        const adminHTML = hasAdminPermission() ? `<div class="admin-tools"><button class="btn-small" onclick="triggerCoverUpload(event, ${index})">🖼️ 換封面</button><button class="btn-small" onclick="editClassMeta(event, ${index})">✏️ 編輯</button></div>` : "";
+        const canEdit = canManageClass(index);
+        const coverHTML = album.cover ? `<img src="${album.cover}" alt="${album.name}">` : `<span>📷 ${canEdit ? "尚未設定封面" : "精彩照片整理中"}<br>（共 ${fc} 個資料夾）</span>`;
+        const adminHTML = canEdit ? `<div class="admin-tools"><button class="btn-small" onclick="triggerCoverUpload(event, ${index})">🖼️ 換封面</button><button class="btn-small" onclick="editClassMeta(event, ${index})">✏️ 編輯</button></div>` : "";
         return `<div class="album-card clickable" onclick="openClass(${index})"><div><div class="placeholder-img">${coverHTML}</div><h3 class="album-title">${album.name}</h3><p>${album.desc}</p><p style="font-size:0.9rem; color:#666; margin-top:0.3rem;">📁 ${fc} 個活動資料夾</p></div>${adminHTML}</div>`;
     }).join("") + `</div>`;
 }
 function renderFolderList(classIdx) {
     const cls = albums[classIdx];
+    const canEdit = canManageClass(classIdx);
     breadcrumbEl.style.display = "flex";
     breadcrumbEl.innerHTML = `<button class="btn-small" onclick="goHome()">⬅ 返回班級列表</button><span>｜ 📂 ${cls.name}</span>`;
-    let html = `<div class="toolbar"><span>📁 <strong>${cls.name} 活動相簿</strong></span>${hasAdminPermission() ? `<button class="btn-primary" onclick="addFolder(${classIdx})">➕ 新增資料夾</button>` : ""}</div>`;
-    if (!cls.folders || !cls.folders.length) html += `<div class="empty-msg">${hasAdminPermission() ? "點選上方橘色按鈕「➕ 新增資料夾」開始建立！" : "✨ 活動照片整理中，敬請期待！"}</div>`;
+    let html = `<div class="toolbar"><span>📁 <strong>${cls.name} 活動相簿</strong></span>${canEdit ? `<button class="btn-primary" onclick="addFolder(${classIdx})">➕ 新增資料夾</button>` : ""}</div>`;
+    if (!cls.folders || !cls.folders.length) html += `<div class="empty-msg">${canEdit ? "點選上方橘色按鈕「➕ 新增資料夾」開始建立！" : "✨ 活動照片整理中，敬請期待！"}</div>`;
     else {
         html += `<div class="grid-3">` + cls.folders.map((folder, fIdx) => {
             const pc = folder.photoCount !== undefined ? folder.photoCount : (folder.photos ? folder.photos.length : 0);
             const thumb = folder.thumb || (folder.photos && folder.photos[0] ? folder.photos[0].dataUrl : "");
             const thumbHTML = thumb ? `<div class="placeholder-img"><img src="${thumb}" alt="${folder.name}"></div>` : `<div class="folder-icon">📁</div>`;
-            const adminHTML = hasAdminPermission() ? `<div class="admin-tools" style="justify-content:center;"><button class="btn-small" onclick="renameFolder(event, ${classIdx}, ${fIdx})">✏️ 改名</button><button class="btn-danger" onclick="deleteFolder(event, ${classIdx}, ${fIdx})">🗑️</button></div>` : "";
+            const adminHTML = canEdit ? `<div class="admin-tools" style="justify-content:center;"><button class="btn-small" onclick="renameFolder(event, ${classIdx}, ${fIdx})">✏️ 改名</button><button class="btn-danger" onclick="deleteFolder(event, ${classIdx}, ${fIdx})">🗑️</button></div>` : "";
             return `<div class="folder-card clickable" onclick="openFolder(${classIdx}, ${fIdx})">${thumbHTML}<h3 class="album-title" style="text-align:center;">${folder.name}</h3><p style="text-align:center; color:#666; font-size:0.95rem;">共 ${pc} 張照片</p>${adminHTML}</div>`;
         }).join("") + `</div>`;
     }
@@ -507,12 +661,12 @@ function renderFolderList(classIdx) {
 function renderPhotoList(classIdx, folderIdx) {
     const cls = albums[classIdx], folder = cls.folders[folderIdx];
     const photos = folder.photos || [];
-    const isAdmin = hasAdminPermission();
+    const canEdit = canManageClass(classIdx);
     breadcrumbEl.style.display = "flex";
     breadcrumbEl.innerHTML = `<button class="btn-small" onclick="openClass(${classIdx})">⬅ 返回 ${cls.name}</button><span>｜ 📂 ${cls.name} ／ ${folder.name}</span>`;
-    let html = `<div class="toolbar"><span>🔍 點擊任一張照片可全螢幕放大瀏覽與下載</span><div class="item-actions">${isAdmin && selectedPhotoIndices.size > 0 ? `<button class="btn-danger" onclick="batchDeletePhotos(${classIdx}, ${folderIdx})">🗑️ 刪除已選取 (${selectedPhotoIndices.size})</button>` : ""}${isAdmin ? `<button class="upload-label" style="border:none;" onclick="triggerPhotoUpload(${classIdx}, ${folderIdx})">📷 選擇照片上傳</button>` : ""}</div></div>`;
-    if (!photos.length) html += `<div class="empty-msg">${isAdmin ? "點選上方藍色按鈕上傳照片！" : "✨ 照片上傳整理中，敬請期待！"}</div>`;
-    else html += `<div class="photo-grid">` + photos.map((p, pi) => `<div class="photo-item">${isAdmin ? `<input type="checkbox" class="photo-select-cb" ${selectedPhotoIndices.has(pi) ? 'checked' : ''} onchange="togglePhotoSelect(${pi}, ${classIdx}, ${folderIdx})">` : ""}<img src="${p.dataUrl}" alt="${p.name}" onclick="openAlbumLightbox(${classIdx}, ${folderIdx}, ${pi})"><p style="font-size:0.85rem; color:#555; margin-top:0.3rem; word-break:break-all;">${p.name}</p>${isAdmin ? `<button class="btn-danger" style="margin-top:0.4rem;" onclick="deletePhoto(${classIdx}, ${folderIdx}, ${pi})">🗑️ 移除</button>` : ""}</div>`).join("") + `</div>`;
+    let html = `<div class="toolbar"><span>🔍 點擊任一張照片可全螢幕放大瀏覽與下載</span><div class="item-actions">${canEdit && selectedPhotoIndices.size > 0 ? `<button class="btn-danger" onclick="batchDeletePhotos(${classIdx}, ${folderIdx})">🗑️ 刪除已選取 (${selectedPhotoIndices.size})</button>` : ""}${canEdit ? `<button class="upload-label" style="border:none;" onclick="triggerPhotoUpload(${classIdx}, ${folderIdx})">📷 選擇照片上傳</button>` : ""}</div></div>`;
+    if (!photos.length) html += `<div class="empty-msg">${canEdit ? "點選上方藍色按鈕上傳照片！" : "✨ 照片上傳整理中，敬請期待！"}</div>`;
+    else html += `<div class="photo-grid">` + photos.map((p, pi) => `<div class="photo-item">${canEdit ? `<input type="checkbox" class="photo-select-cb" ${selectedPhotoIndices.has(pi) ? 'checked' : ''} onchange="togglePhotoSelect(${pi}, ${classIdx}, ${folderIdx})">` : ""}<img src="${p.dataUrl}" alt="${p.name}" onclick="openAlbumLightbox(${classIdx}, ${folderIdx}, ${pi})"><p style="font-size:0.85rem; color:#555; margin-top:0.3rem; word-break:break-all;">${p.name}</p>${canEdit ? `<button class="btn-danger" style="margin-top:0.4rem;" onclick="deletePhoto(${classIdx}, ${folderIdx}, ${pi})">🗑️ 移除</button>` : ""}</div>`).join("") + `</div>`;
     albumViewEl.innerHTML = html;
 }
 function togglePhotoSelect(pi, ci, fi) {
@@ -521,7 +675,7 @@ function togglePhotoSelect(pi, ci, fi) {
     renderPhotoList(ci, fi);
 }
 async function batchDeletePhotos(ci, fi) {
-    if (!ensureLoggedIn()) return;
+    if (!ensureCanManageClass(ci)) return;
     if (!selectedPhotoIndices.size) return;
     if (!confirm(`確定要刪除選取的 ${selectedPhotoIndices.size} 張照片嗎？`)) return;
     const folder = albums[ci].folders[fi];
@@ -544,7 +698,7 @@ async function openFolder(ci, fi) {
     currentClassIndex = ci;
     currentFolderIndex = fi;
     selectedPhotoIndices.clear();
-    render(); // 立即切換畫面進去資料夾，保證一定看得到上傳按鈕
+    render();
     try {
         const cls = albums[ci], folder = cls.folders[fi];
         const subPhotos = await loadFolderPhotosFromSubCol(cls.id, fi);
@@ -556,13 +710,13 @@ async function openFolder(ci, fi) {
         console.warn("讀取獨立相簿失敗，使用本地暫存：", e);
     }
 }
-function triggerCoverUpload(e, i) { e.stopPropagation(); if (!ensureLoggedIn()) return; const inp = document.createElement("input"); inp.type = "file"; inp.accept = "image/*"; inp.onchange = async ev => { const f = ev.target.files[0]; if (!f) return; albums[i].cover = await compressImage(f, 600, 0.7); saveData("🖼️ 封面已更新！"); render(); }; inp.click(); }
-function editClassMeta(e, i) { e.stopPropagation(); if (!ensureLoggedIn()) return; openAppModal("✏️ 編輯班級資訊", `<div class="modal-field"><label>班級名稱：</label><input id="m-cls-name" value="${albums[i].name}"></div><div class="modal-field"><label>相簿簡介：</label><input id="m-cls-desc" value="${albums[i].desc}"></div>`, () => { const n = document.getElementById("m-cls-name").value.trim(), d = document.getElementById("m-cls-desc").value.trim(); if (!n) return; albums[i].name = n; albums[i].desc = d; saveData("✏️ 班級資訊已更新！"); forceCloseAppModal(); render(); }); }
-function addFolder(i) { if (!ensureLoggedIn()) return; openAppModal("➕ 新增活動資料夾", `<div class="modal-field"><label>資料夾名稱：</label><input id="m-folder-name" placeholder="例如：2026 校外教學"></div>`, () => { const n = document.getElementById("m-folder-name").value.trim(); if (!n) return; if (!albums[i].folders) albums[i].folders = []; albums[i].folders.push({ name: n, photos: [], photoCount: 0, thumb: "" }); saveData("📁 新資料夾已建立！"); forceCloseAppModal(); render(); }); }
-function renameFolder(e, ci, fi) { e.stopPropagation(); if (!ensureLoggedIn()) return; openAppModal("✏️ 重新命名資料夾", `<div class="modal-field"><label>新名稱：</label><input id="m-folder-rename" value="${albums[ci].folders[fi].name}"></div>`, () => { const n = document.getElementById("m-folder-rename").value.trim(); if (!n) return; albums[ci].folders[fi].name = n; saveData("✏️ 已重新命名！"); forceCloseAppModal(); render(); }); }
-function deleteFolder(e, ci, fi) { e.stopPropagation(); if (!ensureLoggedIn()) return; if (confirm(`確定刪除「${albums[ci].folders[fi].name}」？`)) { albums[ci].folders.splice(fi, 1); saveData("🗑️ 已刪除"); render(); } }
+function triggerCoverUpload(e, i) { e.stopPropagation(); if (!ensureCanManageClass(i)) return; const inp = document.createElement("input"); inp.type = "file"; inp.accept = "image/*"; inp.onchange = async ev => { const f = ev.target.files[0]; if (!f) return; albums[i].cover = await compressImage(f, 600, 0.7); saveData("🖼️ 封面已更新！"); render(); }; inp.click(); }
+function editClassMeta(e, i) { e.stopPropagation(); if (!ensureCanManageClass(i)) return; openAppModal("✏️ 編輯班級資訊", `<div class="modal-field"><label>班級名稱：</label><input id="m-cls-name" value="${albums[i].name}"></div><div class="modal-field"><label>相簿簡介：</label><input id="m-cls-desc" value="${albums[i].desc}"></div>`, () => { const n = document.getElementById("m-cls-name").value.trim(), d = document.getElementById("m-cls-desc").value.trim(); if (!n) return; albums[i].name = n; albums[i].desc = d; saveData("✏️ 班級資訊已更新！"); forceCloseAppModal(); render(); }); }
+function addFolder(i) { if (!ensureCanManageClass(i)) return; openAppModal("➕ 新增活動資料夾", `<div class="modal-field"><label>資料夾名稱：</label><input id="m-folder-name" placeholder="例如：2026 校外教學"></div>`, () => { const n = document.getElementById("m-folder-name").value.trim(); if (!n) return; if (!albums[i].folders) albums[i].folders = []; albums[i].folders.push({ name: n, photos: [], photoCount: 0, thumb: "" }); saveData("📁 新資料夾已建立！"); forceCloseAppModal(); render(); }); }
+function renameFolder(e, ci, fi) { e.stopPropagation(); if (!ensureCanManageClass(ci)) return; openAppModal("✏️ 重新命名資料夾", `<div class="modal-field"><label>新名稱：</label><input id="m-folder-rename" value="${albums[ci].folders[fi].name}"></div>`, () => { const n = document.getElementById("m-folder-rename").value.trim(); if (!n) return; albums[ci].folders[fi].name = n; saveData("✏️ 已重新命名！"); forceCloseAppModal(); render(); }); }
+function deleteFolder(e, ci, fi) { e.stopPropagation(); if (!ensureCanManageClass(ci)) return; if (confirm(`確定刪除「${albums[ci].folders[fi].name}」？`)) { albums[ci].folders.splice(fi, 1); saveData("🗑️ 已刪除"); render(); } }
 function triggerPhotoUpload(ci, fi) {
-    if (!ensureLoggedIn()) return;
+    if (!ensureCanManageClass(ci)) return;
     const inp = document.createElement("input");
     inp.type = "file";
     inp.accept = "image/*";
@@ -578,7 +732,7 @@ function triggerPhotoUpload(ci, fi) {
         }
         folder.photoCount = folder.photos.length;
         folder.thumb = folder.photos[0] ? folder.photos[0].dataUrl : "";
-        render(); // 先把照片顯示在畫面上
+        render();
         try {
             await saveFolderPhotosToSubCol(albums[ci].id, fi, folder.photos);
             const lightweightAlbums = albums.map(a => ({
@@ -598,7 +752,7 @@ function triggerPhotoUpload(ci, fi) {
     inp.click();
 }
 async function deletePhoto(ci, fi, pi) {
-    if (!ensureLoggedIn()) return;
+    if (!ensureCanManageClass(ci)) return;
     if (confirm("確定移除這張照片？")) {
         const folder = albums[ci].folders[fi];
         folder.photos.splice(pi, 1);
@@ -633,7 +787,7 @@ function closeLightbox(e) { if (e.target.id === "lightbox-modal") forceCloseLigh
 function forceCloseLightbox() { document.getElementById("lightbox-modal").classList.remove("open"); }
 document.addEventListener("keydown", e => { if (!document.getElementById("lightbox-modal").classList.contains("open")) return; if (e.key === "Escape") forceCloseLightbox(); if (e.key === "ArrowLeft") changeLightboxImage(-1); if (e.key === "ArrowRight") changeLightboxImage(1); });
 
-// === 4. 親師意見回饋 ===
+// === 4. 親師意見回饋（導師可回覆與管理自己班級的留言） ===
 feedbackForm.addEventListener("submit", function(e) {
     e.preventDefault();
     const targetClass = document.getElementById("fb-class").value;
@@ -651,16 +805,18 @@ function renderFeedbackFilters() {
 }
 function setFeedbackFilter(cls) { currentFeedbackFilter = cls; renderFeedbackFilters(); renderFeedbackList(); }
 function renderFeedbackList() {
-    const isAdmin = hasAdminPermission();
-    feedbackListTitleEl.textContent = isAdmin ? `📬 意見回饋管理後台（已登入：${getRoleLabel()}）` : "📬 意見回饋留言板";
+    const superAdmin = isSuperAdmin();
+    feedbackListTitleEl.textContent = isLoggedInAny() ? `📬 意見回饋留言板（已登入：${getRoleLabel()}）` : "📬 意見回饋留言板";
     const visibleItems = feedbacks.map((fb, idx) => ({ fb, idx }))
-        .filter(({ fb }) => (isAdmin || !fb.hidden) && (currentFeedbackFilter === "全部" || fb.targetClass === currentFeedbackFilter));
+        .filter(({ fb }) => (superAdmin || canManageFeedback(fb.targetClass) || !fb.hidden) && (currentFeedbackFilter === "全部" || fb.targetClass === currentFeedbackFilter));
     if (!visibleItems.length) { feedbackListEl.innerHTML = `<p style="color:#777; margin-top:0.5rem;">此分類目前沒有公開的留言喔。</p>`; return; }
     feedbackListEl.innerHTML = visibleItems.map(({ fb, idx }) => {
         const isAuthor = fb.authorId === myVisitorId;
+        const canMod = canManageFeedback(fb.targetClass);
         let act = isAuthor ? `<button class="btn-small" onclick="openEditFeedbackModal(${idx})">✏️ 編輯</button>` : "";
-        if (isAdmin) act += `<button class="btn-small" onclick="openReplyModal(${idx})">💬 ${fb.reply ? '修改回覆' : '回覆'}</button><button class="btn-warning" onclick="toggleHideFeedback(${idx})">${fb.hidden ? '👁️ 顯示' : '🙈 隱藏'}</button><button class="btn-danger" onclick="deleteFeedback(${idx})">🗑️</button>`;
-        const replyHTML = fb.reply ? `<div class="school-reply-box"><div class="school-reply-header"><span>🏫 學校回覆（${fb.reply.role} · ${fb.reply.time}）</span>${isAdmin ? `<button class="btn-danger" style="padding:0.15rem 0.5rem; font-size:0.78rem;" onclick="deleteReply(${idx})">刪除</button>` : ""}</div><p style="white-space: pre-wrap;">${fb.reply.text}</p></div>` : "";
+        if (canMod) act += `<button class="btn-small" onclick="openReplyModal(${idx})">💬 ${fb.reply ? '修改回覆' : '回覆'}</button><button class="btn-warning" onclick="toggleHideFeedback(${idx})">${fb.hidden ? '👁️ 顯示' : '🙈 隱藏'}</button>`;
+        if (superAdmin) act += `<button class="btn-danger" onclick="deleteFeedback(${idx})">🗑️</button>`;
+        const replyHTML = fb.reply ? `<div class="school-reply-box"><div class="school-reply-header"><span>🏫 學校回覆（${fb.reply.role} · ${fb.reply.time}）</span>${canMod ? `<button class="btn-danger" style="padding:0.15rem 0.5rem; font-size:0.78rem;" onclick="deleteReply(${idx})">刪除</button>` : ""}</div><p style="white-space: pre-wrap;">${fb.reply.text}</p></div>` : "";
         return `<div class="feedback-item ${fb.hidden ? 'is-hidden' : ''}"><div class="feedback-meta"><div><span class="feedback-badge">${fb.targetClass}</span><strong style="margin-left:0.5rem; color:#333;">${fb.parentName}</strong><span style="margin-left:0.5rem;">${fb.time}</span>${fb.edited ? '<span class="edited-tag">（已編輯）</span>' : ''}${fb.hidden ? '<span class="hidden-badge">🙈 已隱藏</span>' : ''}</div><div class="feedback-actions">${act}</div></div><p style="white-space: pre-wrap;">${fb.content}</p>${replyHTML}</div>`;
     }).join("");
 }
@@ -672,7 +828,7 @@ function openEditFeedbackModal(idx) {
     });
 }
 function openReplyModal(idx) {
-    if (!ensureLoggedIn()) return;
+    if (!canManageFeedback(feedbacks[idx].targetClass)) return showToast("⚠️ 只能回覆自己班級的留言喔！", "warning");
     openAppModal("💬 學校回覆", `<div class="modal-field"><label>回覆內容：</label><textarea id="m-fb-reply" rows="4">${feedbacks[idx].reply ? feedbacks[idx].reply.text : ""}</textarea></div>`, () => {
         const text = document.getElementById("m-fb-reply").value.trim(); if (!text) return;
         const now = new Date();
@@ -680,22 +836,22 @@ function openReplyModal(idx) {
         feedbacks[idx].reply = { text, time: timeStr, role: getRoleLabel() }; saveFeedbacks("💬 回覆已送出！"); forceCloseAppModal(); renderFeedbackList();
     });
 }
-function deleteReply(idx) { if (!ensureLoggedIn()) return; if (confirm("確定刪除回覆？")) { feedbacks[idx].reply = null; saveFeedbacks("🗑️ 回覆已刪除"); renderFeedbackList(); } }
-function toggleHideFeedback(idx) { if (!ensureLoggedIn()) return; feedbacks[idx].hidden = !feedbacks[idx].hidden; saveFeedbacks(feedbacks[idx].hidden ? "🙈 已隱藏" : "👁️ 已顯示"); renderFeedbackList(); }
+function deleteReply(idx) { if (!canManageFeedback(feedbacks[idx].targetClass)) return; if (confirm("確定刪除回覆？")) { feedbacks[idx].reply = null; saveFeedbacks("🗑️ 回覆已刪除"); renderFeedbackList(); } }
+function toggleHideFeedback(idx) { if (!canManageFeedback(feedbacks[idx].targetClass)) return; feedbacks[idx].hidden = !feedbacks[idx].hidden; saveFeedbacks(feedbacks[idx].hidden ? "🙈 已隱藏" : "👁️ 已顯示"); renderFeedbackList(); }
 function deleteFeedback(idx) { if (!ensureLoggedIn()) return; if (confirm("確定永久刪除這則留言？")) { feedbacks.splice(idx, 1); saveFeedbacks("🗑️ 已刪除"); renderFeedbackList(); } }
 
 // === 5. 活動精華影片 ===
 function extractYoutubeId(url) { const m = url.match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|embed\/|shorts\/))([^&?#\s]{11})/); return m ? m[1] : null; }
 function renderVideo() {
-    if (!videoList.length) { videoDisplayEl.innerHTML = `<div class="placeholder-video">${hasAdminPermission() ? "（點選右上角「➕ 新增影片」新增 YouTube 影片！）" : "🎬 活動精華影片整理中，敬請期待！"}</div>`; return; }
+    if (!videoList.length) { videoDisplayEl.innerHTML = `<div class="placeholder-video">${isSuperAdmin() ? "（點選右上角「➕ 新增影片」新增 YouTube 影片！）" : "🎬 活動精華影片整理中，敬請期待！"}</div>`; return; }
     if (currentVideoIndex >= videoList.length) currentVideoIndex = 0;
     const v = videoList[currentVideoIndex];
     let html = `<div class="video-iframe-wrap"><iframe src="https://www.youtube.com/embed/${v.id}" referrerpolicy="strict-origin-when-cross-origin" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe></div><p style="font-weight:bold; color:#e65100; margin-top:0.6rem; font-size:1rem;">🎬 目前播放：${v.title}（共 ${videoList.length} 支影片）</p>`;
-    if (videoList.length > 1 || hasAdminPermission()) {
+    if (videoList.length > 1 || isSuperAdmin()) {
         html += `<div style="margin-top:0.6rem; display:flex; flex-direction:column; gap:0.45rem;">` + videoList.map((it, i) => `
             <div onclick="selectVideo(${i})" style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem; background:${i === currentVideoIndex ? '#ffe0b2' : '#fffdf5'}; border:2px solid ${i === currentVideoIndex ? '#fb8c00' : '#ffe082'}; border-radius:10px; padding:0.4rem 0.7rem; cursor:pointer; font-size:0.92rem;">
                 <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${i === 0 ? '⭐ ' : '▶️ '}${it.title}</span>
-                <div style="display:flex; gap:0.3rem; flex-shrink:0;">${hasAdminPermission() ? `${i !== 0 ? `<button class="btn-small" style="padding:0.2rem 0.5rem; font-size:0.8rem;" onclick="setCoverVideo(event, ${i})">設為首圖</button>` : ''}<button class="btn-danger" style="padding:0.2rem 0.5rem; font-size:0.8rem;" onclick="deleteVideo(event, ${i})">刪除</button>` : ''}</div>
+                <div style="display:flex; gap:0.3rem; flex-shrink:0;">${isSuperAdmin() ? `${i !== 0 ? `<button class="btn-small" style="padding:0.2rem 0.5rem; font-size:0.8rem;" onclick="setCoverVideo(event, ${i})">設為首圖</button>` : ''}<button class="btn-danger" style="padding:0.2rem 0.5rem; font-size:0.8rem;" onclick="deleteVideo(event, ${i})">刪除</button>` : ''}</div>
             </div>`).join("") + `</div>`;
     }
     videoDisplayEl.innerHTML = html;
@@ -718,8 +874,8 @@ function openVideoModal() {
 
 // === 6. 校園榮譽榜 ===
 function renderHonorPhotos() {
-    if (!honorPhotos.length) { honorDisplayEl.innerHTML = `<div class="placeholder-video">${hasAdminPermission() ? "（點選右上角「📷 上傳照片」放上合照！）" : "🌟 榮譽榜照片整理中，敬請期待！"}</div>`; return; }
-    honorDisplayEl.innerHTML = `<div class="honor-grid">` + honorPhotos.map((it, i) => `<div class="honor-item"><img src="${it.dataUrl}" alt="${it.caption}" onclick="openHonorLightbox(${i})"><p>${it.caption}</p>${hasAdminPermission() ? `<button class="btn-danger" style="margin-top:0.35rem;" onclick="deleteHonorPhoto(${i})">🗑️ 移除</button>` : ""}</div>`).join("") + `</div>`;
+    if (!honorPhotos.length) { honorDisplayEl.innerHTML = `<div class="placeholder-video">${isSuperAdmin() ? "（點選右上角「📷 上傳照片」放上合照！）" : "🌟 榮譽榜照片整理中，敬請期待！"}</div>`; return; }
+    honorDisplayEl.innerHTML = `<div class="honor-grid">` + honorPhotos.map((it, i) => `<div class="honor-item"><img src="${it.dataUrl}" alt="${it.caption}" onclick="openHonorLightbox(${i})"><p>${it.caption}</p>${isSuperAdmin() ? `<button class="btn-danger" style="margin-top:0.35rem;" onclick="deleteHonorPhoto(${i})">🗑️ 移除</button>` : ""}</div>`).join("") + `</div>`;
 }
 function triggerHonorUpload() {
     if (!ensureLoggedIn()) return;
@@ -743,7 +899,7 @@ function renderFooterInfo() {
         <span>📍 ${schoolContact.address}</span>
         <a href="tel:${telClean}" title="點擊撥打電話">📞 ${schoolContact.phone}</a>
         <a href="${schoolContact.mapUrl}" target="_blank" rel="noopener noreferrer">🗺️ Google 地圖導航</a>
-        ${hasAdminPermission() ? `<button class="btn-small" onclick="openFooterEditModal()">✏️ 編輯資訊</button>` : ""}
+        ${isSuperAdmin() ? `<button class="btn-small" onclick="openFooterEditModal()">✏️ 編輯資訊</button>` : ""}
     `;
 }
 function openFooterEditModal() {
@@ -763,7 +919,7 @@ function openFooterEditModal() {
 }
 
 // === 橫幅底圖與登入 ===
-loginBtn.addEventListener("click", () => { if (!hasAdminPermission()) ensureLoggedIn(); else logoutAdmin(); });
+loginBtn.addEventListener("click", () => { if (!isLoggedInAny()) openLoginModal(); else logoutAdmin(); });
 function applyBanner(dataUrl) {
     if (dataUrl) { siteHeader.style.backgroundImage = `linear-gradient(rgba(0, 0, 0, 0.3), rgba(0, 0, 0, 0.3)), url('${dataUrl}')`; resetBannerBtn.style.display = "inline-block"; }
     else { siteHeader.style.backgroundImage = "linear-gradient(135deg, #29b6f6 0%, #4dd0e1 50%, #66bb6a 100%)"; resetBannerBtn.style.display = "none"; }
