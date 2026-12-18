@@ -539,6 +539,9 @@ function copyCalendarToLine() {
     const msg = `【恆春國小南灣分校｜本週行事曆提醒】\n${calendarText}\n\n🔗 查看網站：${window.location.href}`;
     shareToLineApp(msg);
 }
+function copyCalendarOnly() {
+    copyText(`【恆春國小南灣分校｜本週行事曆提醒】\n${calendarText}\n\n🔗 查看網站：${window.location.href}`);
+}
 function openNewsModal(idx = null) {
     if (!ensureLoggedIn()) return;
     const isEdit = idx !== null;
@@ -579,9 +582,26 @@ function openNewsModal(idx = null) {
 function togglePinNews(idx) { if (!ensureLoggedIn()) return; newsList[idx].pinned = !newsList[idx].pinned; saveNews(newsList[idx].pinned ? "📌 已置頂公告" : "已取消置頂"); renderNews(); }
 function deleteNews(idx) { if (!ensureLoggedIn()) return; if (confirm("確定要刪除這則公告嗎？")) { newsList.splice(idx, 1); saveNews("🗑️ 公告已刪除"); renderNews(); } }
 
-// === 2. 公佈欄與資訊分享 ===
+// === 2. 公佈欄與資訊分享（已加入行事曆專屬「💬 傳 LINE」與「📋 複製」按鈕） ===
 function renderCalendarAndForms() {
-    document.getElementById("calendar-display").textContent = calendarText;
+    const calEl = document.getElementById("calendar-display");
+    calEl.textContent = calendarText;
+
+    // 自動在行事曆下方加入 LINE 分享與複製按鈕
+    let calShareBox = document.getElementById("calendar-share-actions");
+    if (!calShareBox && calEl && calEl.parentNode) {
+        calShareBox = document.createElement("div");
+        calShareBox.id = "calendar-share-actions";
+        calShareBox.style.cssText = "display:flex; gap:0.5rem; margin-top:0.75rem; flex-wrap:wrap;";
+        calEl.parentNode.insertBefore(calShareBox, calEl.nextSibling);
+    }
+    if (calShareBox) {
+        calShareBox.innerHTML = `
+            <button class="btn-small" style="background:#e8f5e9; color:#1b5e20; border-color:#81c784;" onclick="copyCalendarToLine()" title="直接跳轉 LINE 分享本週行事曆">💬 傳 LINE</button>
+            <button class="btn-small" onclick="copyCalendarOnly()" title="僅複製文字">📋 複製</button>
+        `;
+    }
+
     const formsEl = document.getElementById("forms-list");
     const isAdmin = isSuperAdmin();
     formsEl.innerHTML = formLinks.length ? formLinks.map((it, idx) => `
@@ -627,7 +647,22 @@ function openLinkModal(type, idx = null) {
 function deleteFormLink(idx) { if (!ensureLoggedIn()) return; if (confirm("確定刪除？")) { formLinks.splice(idx, 1); saveForms("🗑️ 已刪除"); renderCalendarAndForms(); } }
 function deleteInfoLink(idx) { if (!ensureLoggedIn()) return; if (confirm("確定刪除？")) { infoLinks.splice(idx, 1); saveInfoLinks("🗑️ 已刪除"); renderInfoLinks(); } }
 
-// === 3. 班級相簿（導師僅可管理自己班級） ===
+// === 3. 班級相簿（已加入一鍵直接跳轉 LINE 分享） ===
+function shareAlbumToLine(classIdx, folderIdx = null) {
+    const cls = albums[classIdx];
+    const baseUrl = window.location.href.split("#")[0];
+    let msg = "";
+    if (folderIdx !== null) {
+        const folder = cls.folders[folderIdx];
+        const pc = folder.photoCount !== undefined ? folder.photoCount : (folder.photos ? folder.photos.length : 0);
+        msg = `【恆春國小南灣分校｜班級相簿更新】\n📷 ${cls.name} —「${folder.name}」（共 ${pc} 張照片）\n\n🔗 點我瀏覽相簿：${baseUrl}#album`;
+    } else {
+        const fc = cls.folders ? cls.folders.length : 0;
+        msg = `【恆春國小南灣分校｜班級相簿】\n📷 ${cls.name} 活動相簿（共 ${fc} 個資料夾）\n\n🔗 點我瀏覽相簿：${baseUrl}#album`;
+    }
+    shareToLineApp(msg);
+}
+
 function render() {
     if (currentClassIndex === null) renderClassList();
     else if (currentFolderIndex === null) renderFolderList(currentClassIndex);
@@ -648,7 +683,7 @@ function renderFolderList(classIdx) {
     const canEdit = canManageClass(classIdx);
     breadcrumbEl.style.display = "flex";
     breadcrumbEl.innerHTML = `<button class="btn-small" onclick="goHome()">⬅ 返回班級列表</button><span>｜ 📂 ${cls.name}</span>`;
-    let html = `<div class="toolbar"><span>📁 <strong>${cls.name} 活動相簿</strong></span>${canEdit ? `<button class="btn-primary" onclick="addFolder(${classIdx})">➕ 新增資料夾</button>` : ""}</div>`;
+    let html = `<div class="toolbar"><span>📁 <strong>${cls.name} 活動相簿</strong></span><div class="item-actions"><button class="btn-small" style="background:#e8f5e9; color:#1b5e20; border-color:#81c784;" onclick="shareAlbumToLine(${classIdx})">💬 傳 LINE</button>${canEdit ? `<button class="btn-primary" onclick="addFolder(${classIdx})">➕ 新增資料夾</button>` : ""}</div></div>`;
     if (!cls.folders || !cls.folders.length) html += `<div class="empty-msg">${canEdit ? "點選上方橘色按鈕「➕ 新增資料夾」開始建立！" : "✨ 活動照片整理中，敬請期待！"}</div>`;
     else {
         html += `<div class="grid-3">` + cls.folders.map((folder, fIdx) => {
@@ -667,7 +702,7 @@ function renderPhotoList(classIdx, folderIdx) {
     const canEdit = canManageClass(classIdx);
     breadcrumbEl.style.display = "flex";
     breadcrumbEl.innerHTML = `<button class="btn-small" onclick="openClass(${classIdx})">⬅ 返回 ${cls.name}</button><span>｜ 📂 ${cls.name} ／ ${folder.name}</span>`;
-    let html = `<div class="toolbar"><span>🔍 點擊任一張照片可全螢幕放大瀏覽與下載</span><div class="item-actions">${canEdit && selectedPhotoIndices.size > 0 ? `<button class="btn-danger" onclick="batchDeletePhotos(${classIdx}, ${folderIdx})">🗑️ 刪除已選取 (${selectedPhotoIndices.size})</button>` : ""}${canEdit ? `<button class="upload-label" style="border:none;" onclick="triggerPhotoUpload(${classIdx}, ${folderIdx})">📷 選擇照片上傳</button>` : ""}</div></div>`;
+    let html = `<div class="toolbar"><span>🔍 點擊任一張照片可全螢幕放大瀏覽與下載</span><div class="item-actions"><button class="btn-small" style="background:#e8f5e9; color:#1b5e20; border-color:#81c784;" onclick="shareAlbumToLine(${classIdx}, ${folderIdx})">💬 傳 LINE</button>${canEdit && selectedPhotoIndices.size > 0 ? `<button class="btn-danger" onclick="batchDeletePhotos(${classIdx}, ${folderIdx})">🗑️ 刪除已選取 (${selectedPhotoIndices.size})</button>` : ""}${canEdit ? `<button class="upload-label" style="border:none;" onclick="triggerPhotoUpload(${classIdx}, ${folderIdx})">📷 選擇照片上傳</button>` : ""}</div></div>`;
     if (!photos.length) html += `<div class="empty-msg">${canEdit ? "點選上方藍色按鈕上傳照片！" : "✨ 照片上傳整理中，敬請期待！"}</div>`;
     else html += `<div class="photo-grid">` + photos.map((p, pi) => `<div class="photo-item">${canEdit ? `<input type="checkbox" class="photo-select-cb" ${selectedPhotoIndices.has(pi) ? 'checked' : ''} onchange="togglePhotoSelect(${pi}, ${classIdx}, ${folderIdx})">` : ""}<img src="${p.dataUrl}" alt="${p.name}" onclick="openAlbumLightbox(${classIdx}, ${folderIdx}, ${pi})"><p style="font-size:0.85rem; color:#555; margin-top:0.3rem; word-break:break-all;">${p.name}</p>${canEdit ? `<button class="btn-danger" style="margin-top:0.4rem;" onclick="deletePhoto(${classIdx}, ${folderIdx}, ${pi})">🗑️ 移除</button>` : ""}</div>`).join("") + `</div>`;
     albumViewEl.innerHTML = html;
