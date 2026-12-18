@@ -633,12 +633,13 @@
             border: 2px dashed rgba(0, 0, 0, 0.1);
         }
 
-        /* 影片區（固定 16:9 比例，不會爆版） */
+        /* 影片區（精緻縮圖大小，置中顯示） */
         .video-iframe-wrap {
             position: relative;
             width: 100%;
-            padding-bottom: 56.25%;
-            height: 0;
+            max-width: 480px;
+            aspect-ratio: 16 / 9;
+            margin: 0 auto;
             overflow: hidden;
             border-radius: 18px;
             background: #000;
