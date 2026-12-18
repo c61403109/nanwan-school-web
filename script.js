@@ -69,6 +69,12 @@ function copyText(text, successMsg = "📋 已複製！可直接貼到 LINE 群�
     }
 }
 
+// === 直接開啟 LINE 分享 ===
+function shareToLineApp(text) {
+    const lineUrl = `https://line.me/R/share?text=${encodeURIComponent(text)}`;
+    window.open(lineUrl, "_blank", "noopener,noreferrer");
+}
+
 // === 通用自訂彈出視窗 (Modal) ===
 let modalConfirmHandler = null;
 function openAppModal(title, bodyHTML, onConfirm, confirmText = "確認儲存") {
@@ -491,7 +497,7 @@ function setLoginRole(role) {
     renderAll();
 }
 
-// === 1. 最新消息 ===
+// === 1. 最新消息（已加入一鍵直接分享到 LINE） ===
 function renderNews() {
     const el = document.getElementById("news-list");
     const kw = (document.getElementById("news-search")?.value || "").trim().toLowerCase();
@@ -509,7 +515,8 @@ function renderNews() {
                 <span>${n.text}</span>
             </div>
             <div class="item-actions">
-                <button class="btn-small" onclick="copyNewsToLine(${idx})" title="複製分享到 LINE">📋 分享</button>
+                <button class="btn-small" style="background:#e8f5e9; color:#1b5e20; border-color:#81c784;" onclick="shareNewsToLine(${idx})" title="直接分享到 LINE 群組">💬 傳 LINE</button>
+                <button class="btn-small" onclick="copyNewsToLine(${idx})" title="僅複製文字">📋 複製</button>
                 ${isAdmin ? `
                     <button class="btn-warning" onclick="togglePinNews(${idx})">${n.pinned ? '取消置頂' : '📌 置頂'}</button>
                     <button class="btn-small" onclick="openNewsModal(${idx})">✏️ 編輯</button>
@@ -519,12 +526,18 @@ function renderNews() {
         </li>
     `).join("");
 }
+function shareNewsToLine(idx) {
+    const n = newsList[idx];
+    const msg = `【恆春國小南灣分校｜${n.tag}】\n📅 ${n.date}\n${n.text}\n\n🔗 查看網站：${window.location.href}`;
+    shareToLineApp(msg);
+}
 function copyNewsToLine(idx) {
     const n = newsList[idx];
-    copyText(`【恆春國小南灣分校｜${n.tag}】\n📅 ${n.date}\n${n.text}`);
+    copyText(`【恆春國小南灣分校｜${n.tag}】\n📅 ${n.date}\n${n.text}\n\n🔗 查看網站：${window.location.href}`);
 }
 function copyCalendarToLine() {
-    copyText(`【恆春國小南灣分校｜本週行事曆提醒】\n${calendarText}`);
+    const msg = `【恆春國小南灣分校｜本週行事曆提醒】\n${calendarText}\n\n🔗 查看網站：${window.location.href}`;
+    shareToLineApp(msg);
 }
 function openNewsModal(idx = null) {
     if (!ensureLoggedIn()) return;
