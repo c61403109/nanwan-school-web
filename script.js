@@ -69,7 +69,7 @@ function copyText(text, successMsg = "📋 已複製！可直接貼到 LINE 群�
     }
 }
 
-// === 直接開啟 LINE 分享 ===
+// === 直接跳轉至 LINE 選擇分享對象畫面 ===
 function shareToLineApp(text) {
     const lineUrl = `https://line.me/R/share?text=${encodeURIComponent(text)}`;
     window.open(lineUrl, "_blank", "noopener,noreferrer");
@@ -497,7 +497,7 @@ function setLoginRole(role) {
     renderAll();
 }
 
-// === 1. 最新消息（已加入一鍵直接分享到 LINE） ===
+// === 1. 最新消息（已加入一鍵直接跳轉 LINE 分享） ===
 function renderNews() {
     const el = document.getElementById("news-list");
     const kw = (document.getElementById("news-search")?.value || "").trim().toLowerCase();
@@ -515,7 +515,7 @@ function renderNews() {
                 <span>${n.text}</span>
             </div>
             <div class="item-actions">
-                <button class="btn-small" style="background:#e8f5e9; color:#1b5e20; border-color:#81c784;" onclick="shareNewsToLine(${idx})" title="直接分享到 LINE 群組">💬 傳 LINE</button>
+                <button class="btn-small" style="background:#e8f5e9; color:#1b5e20; border-color:#81c784;" onclick="shareNewsToLine(${idx})" title="直接跳轉 LINE 分享">💬 傳 LINE</button>
                 <button class="btn-small" onclick="copyNewsToLine(${idx})" title="僅複製文字">📋 複製</button>
                 ${isAdmin ? `
                     <button class="btn-warning" onclick="togglePinNews(${idx})">${n.pinned ? '取消置頂' : '📌 置頂'}</button>
