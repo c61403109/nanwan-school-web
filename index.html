@@ -226,7 +226,7 @@
             position: relative;
         }
         .header-overlay {
-            padding: 3.2rem 2rem;
+            padding: 3rem 2rem;
             text-align: center;
             background: linear-gradient(180deg, rgba(0, 0, 0, 0.08) 0%, rgba(0, 0, 0, 0.22) 100%);
         }
@@ -300,18 +300,33 @@
             border-color: #cfd8dc;
         }
 
+        /* 影片(左) + 榮譽榜(右) 並排雙欄 */
+        .media-row {
+            display: grid;
+            grid-template-columns: 42% 1fr;
+            gap: 1.4rem;
+            margin-bottom: 1.8rem;
+            align-items: stretch;
+        }
+        .media-row .card {
+            margin-bottom: 0;
+            padding: 1.4rem 1.45rem;
+            display: flex;
+            flex-direction: column;
+        }
+
         .section-header {
             display: flex;
             justify-content: space-between;
             align-items: center;
             flex-wrap: wrap;
             gap: 0.7rem;
-            padding-bottom: 0.85rem;
-            margin-bottom: 1.15rem;
+            padding-bottom: 0.8rem;
+            margin-bottom: 1rem;
             border-bottom: 2px dashed rgba(55, 71, 79, 0.12);
         }
         .section-header h2 {
-            font-size: 1.5rem;
+            font-size: 1.45rem;
             color: var(--primary-dark);
         }
         .section-header h3 {
@@ -345,8 +360,8 @@
             background: linear-gradient(135deg, #ffa726, #fb8c00);
             color: #fff;
             border: none;
-            padding: 0.52rem 1.1rem;
-            font-size: 0.92rem;
+            padding: 0.48rem 1rem;
+            font-size: 0.9rem;
             box-shadow: 0 4px 10px rgba(251, 140, 0, 0.22);
         }
         .btn-small {
@@ -590,15 +605,21 @@
             margin-top: 0.8rem;
             flex-wrap: wrap;
         }
-        .photo-grid, .honor-grid {
+        .photo-grid {
             display: grid;
             grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
             gap: 1rem;
         }
+        /* 榮譽榜在右欄自動排成整齊的 2 欄 */
+        .honor-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 0.85rem;
+        }
         .photo-item, .honor-item {
             background: #fff;
             border-radius: 14px;
-            padding: 0.6rem;
+            padding: 0.55rem;
             border: 1.5px solid #e0e0e0;
             position: relative;
             text-align: center;
@@ -608,9 +629,16 @@
         .photo-item:hover, .honor-item:hover {
             transform: translateY(-2px);
         }
-        .photo-item img, .honor-item img {
+        .photo-item img {
             width: 100%;
             height: 148px;
+            object-fit: cover;
+            border-radius: 10px;
+            cursor: pointer;
+        }
+        .honor-item img {
+            width: 100%;
+            height: 118px;
             object-fit: cover;
             border-radius: 10px;
             cursor: pointer;
@@ -626,24 +654,23 @@
         }
         .empty-msg, .placeholder-video {
             text-align: center;
-            padding: 2.2rem 1rem;
+            padding: 2rem 1rem;
             color: var(--text-muted);
             background: rgba(255, 255, 255, 0.78);
             border-radius: 16px;
             border: 2px dashed rgba(0, 0, 0, 0.1);
         }
 
-        /* 影片區（精緻縮圖大小，置中顯示） */
+        /* 影片區（在左欄自適應縮圖比例） */
         .video-iframe-wrap {
             position: relative;
             width: 100%;
-            max-width: 480px;
             aspect-ratio: 16 / 9;
             margin: 0 auto;
             overflow: hidden;
-            border-radius: 18px;
+            border-radius: 16px;
             background: #000;
-            box-shadow: 0 8px 22px rgba(0, 0, 0, 0.14);
+            box-shadow: 0 8px 20px rgba(0, 0, 0, 0.14);
         }
         .video-iframe-wrap iframe {
             position: absolute;
@@ -964,7 +991,7 @@
         .toast.error { background: #c62828; }
 
         /* 手機版響應式調整 */
-        @media (max-width: 900px) {
+        @media (max-width: 960px) {
             .layout-container { flex-direction: column; }
             .sidebar {
                 width: 100%;
@@ -984,7 +1011,7 @@
                 padding: 0.45rem 0.75rem;
                 font-size: 0.88rem;
             }
-            .grid-2, .grid-3 { grid-template-columns: 1fr; }
+            .grid-2, .grid-3, .media-row { grid-template-columns: 1fr; }
             .main-content { padding: 1.1rem; }
             .card { padding: 1.25rem 1.15rem; }
             .site-header h1 { font-size: 1.65rem; }
@@ -1013,8 +1040,7 @@
                     <a href="#bulletin">📅 公佈欄與表單</a>
                     <a href="#info">💡 資訊分享區</a>
                     <a href="#album">📷 班級相簿</a>
-                    <a href="#video">🎬 活動精華影片</a>
-                    <a href="#honor">🌟 校園榮譽榜</a>
+                    <a href="#video">🎬 影片與榮譽榜</a>
                     <a href="#feedback">📬 親師意見回饋</a>
                 </nav>
             </div>
@@ -1089,23 +1115,24 @@
                 <div id="album-view"></div>
             </section>
 
-            <!-- 5. 活動精華影片 -->
-            <section id="video" class="card section-video">
-                <div class="section-header">
-                    <h2>🎬 活動精華影片</h2>
-                    <button class="btn-primary" onclick="openVideoModal()">➕ 新增影片</button>
-                </div>
-                <div id="video-display"></div>
-            </section>
+            <!-- 5. 活動精華影片(左) + 6. 校園榮譽榜(右) 並排 -->
+            <div class="media-row">
+                <section id="video" class="card section-video">
+                    <div class="section-header">
+                        <h2>🎬 活動精華影片</h2>
+                        <button class="btn-primary" onclick="openVideoModal()">➕ 新增影片</button>
+                    </div>
+                    <div id="video-display"></div>
+                </section>
 
-            <!-- 6. 校園榮譽榜 -->
-            <section id="honor" class="card section-honor">
-                <div class="section-header">
-                    <h2>🌟 校園榮譽榜</h2>
-                    <button class="btn-primary" onclick="triggerHonorUpload()">📷 上傳照片</button>
-                </div>
-                <div id="honor-display"></div>
-            </section>
+                <section id="honor" class="card section-honor">
+                    <div class="section-header">
+                        <h2>🌟 校園榮譽榜</h2>
+                        <button class="btn-primary" onclick="triggerHonorUpload()">📷 上傳照片</button>
+                    </div>
+                    <div id="honor-display"></div>
+                </section>
+            </div>
 
             <!-- 7. 親師意見回饋 -->
             <section id="feedback" class="card section-feedback">
