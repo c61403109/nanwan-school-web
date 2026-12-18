@@ -136,6 +136,7 @@ let savedBanner = null;
 let schoolContact = defaultSchoolContact;
 
 let currentVideoIndex = 0;
+let isVideoListExpanded = false; // 預設收合影片清單，保持版面清爽
 let currentFeedbackFilter = "全部";
 let currentRole = null;
 let currentClassIndex = null;
@@ -587,7 +588,6 @@ function renderCalendarAndForms() {
     const calEl = document.getElementById("calendar-display");
     calEl.textContent = calendarText;
 
-    // 自動在行事曆下方加入 LINE 分享與複製按鈕
     let calShareBox = document.getElementById("calendar-share-actions");
     if (!calShareBox && calEl && calEl.parentNode) {
         calShareBox = document.createElement("div");
@@ -878,16 +878,32 @@ function deleteReply(idx) { if (!canManageFeedback(feedbacks[idx].targetClass)) 
 function toggleHideFeedback(idx) { if (!canManageFeedback(feedbacks[idx].targetClass)) return; feedbacks[idx].hidden = !feedbacks[idx].hidden; saveFeedbacks(feedbacks[idx].hidden ? "🙈 已隱藏" : "👁️ 已顯示"); renderFeedbackList(); }
 function deleteFeedback(idx) { if (!ensureLoggedIn()) return; if (confirm("確定永久刪除這則留言？")) { feedbacks.splice(idx, 1); saveFeedbacks("🗑️ 已刪除"); renderFeedbackList(); } }
 
-// === 5. 活動精華影片 ===
+// === 5. 活動精華影片（方案 1 固定高度捲動 ＋ 方案 2 可收合展開） ===
 function extractYoutubeId(url) { const m = url.match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|embed\/|shorts\/))([^&?#\s]{11})/); return m ? m[1] : null; }
+function toggleVideoListExpand() {
+    isVideoListExpanded = !isVideoListExpanded;
+    renderVideo();
+}
 function renderVideo() {
     if (!videoList.length) { videoDisplayEl.innerHTML = `<div class="placeholder-video">${isSuperAdmin() ? "（點選右上角「➕ 新增影片」新增 YouTube 影片！）" : "🎬 活動精華影片整理中，敬請期待！"}</div>`; return; }
     if (currentVideoIndex >= videoList.length) currentVideoIndex = 0;
     const v = videoList[currentVideoIndex];
-    let html = `<div class="video-iframe-wrap"><iframe src="https://www.youtube.com/embed/${v.id}" referrerpolicy="strict-origin-when-cross-origin" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe></div><p style="font-weight:bold; color:#e65100; margin-top:0.6rem; font-size:1rem;">🎬 目前播放：${v.title}（共 ${videoList.length} 支影片）</p>`;
-    if (videoList.length > 1 || isSuperAdmin()) {
-        html += `<div style="margin-top:0.6rem; display:flex; flex-direction:column; gap:0.45rem;">` + videoList.map((it, i) => `
-            <div onclick="selectVideo(${i})" style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem; background:${i === currentVideoIndex ? '#ffe0b2' : '#fffdf5'}; border:2px solid ${i === currentVideoIndex ? '#fb8c00' : '#ffe082'}; border-radius:10px; padding:0.4rem 0.7rem; cursor:pointer; font-size:0.92rem;">
+    let html = `
+        <div class="video-iframe-wrap">
+            <iframe src="https://www.youtube.com/embed/${v.id}" referrerpolicy="strict-origin-when-cross-origin" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>
+        </div>
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem; margin-top:0.65rem;">
+            <p style="font-weight:bold; color:#e65100; margin:0; font-size:0.98rem; flex:1; min-width:180px;">🎬 目前播放：${v.title}</p>
+            ${(videoList.length > 1 || isSuperAdmin()) ? `
+                <button class="btn-small" onclick="toggleVideoListExpand()" style="background:#fff3e0; color:#e65100; border:1.5px solid #ffb74d; border-radius:20px; padding:0.3rem 0.85rem; font-weight:bold; cursor:pointer; white-space:nowrap;">
+                    ${isVideoListExpanded ? '🔼 收合清單' : `🔽 展開影片清單（共 ${videoList.length} 支）`}
+                </button>
+            ` : ''}
+        </div>
+    `;
+    if (isVideoListExpanded && (videoList.length > 1 || isSuperAdmin())) {
+        html += `<div style="margin-top:0.6rem; max-height:175px; overflow-y:auto; padding-right:4px; display:flex; flex-direction:column; gap:0.45rem;">` + videoList.map((it, i) => `
+            <div onclick="selectVideo(${i})" style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem; background:${i === currentVideoIndex ? '#ffe0b2' : '#fffdf5'}; border:2px solid ${i === currentVideoIndex ? '#fb8c00' : '#ffe082'}; border-radius:10px; padding:0.4rem 0.7rem; cursor:pointer; font-size:0.92rem; flex-shrink:0;">
                 <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${i === 0 ? '⭐ ' : '▶️ '}${it.title}</span>
                 <div style="display:flex; gap:0.3rem; flex-shrink:0;">${isSuperAdmin() ? `${i !== 0 ? `<button class="btn-small" style="padding:0.2rem 0.5rem; font-size:0.8rem;" onclick="setCoverVideo(event, ${i})">設為首圖</button>` : ''}<button class="btn-danger" style="padding:0.2rem 0.5rem; font-size:0.8rem;" onclick="deleteVideo(event, ${i})">刪除</button>` : ''}</div>
             </div>`).join("") + `</div>`;
