@@ -15,7 +15,7 @@ const photosColRef = db.collection("nanwanPhotos"); // 獨立照片集合，防 
 const cloudStatusEl = document.getElementById("cloud-status");
 
 // === 角色與帳號密碼安全驗證 (SHA-256) ===
-const TEACHER_DEFAULT_PASS_B64 = "dGVhY2hlcjIwMjY="; // teacher2026
+const TEACHER_DEFAULT_PASS_B64 = "dGVhY2hlcjIwMjY=";
 const TEACHER_ROLE_MAP = {
     teacher_1d: { defaultUser: "class1d", className: "一年丁班", classIndex: 0 },
     teacher_2d: { defaultUser: "class2d", className: "二年丁班", classIndex: 1 },
@@ -157,7 +157,7 @@ const resetBannerBtn = document.getElementById("btn-reset-banner");
 // === 權限判斷 ===
 function isSuperAdmin() { return currentRole === "admin" || currentRole === "proxy"; }
 function isTeacher() { return Boolean(currentRole && TEACHER_ROLE_MAP[currentRole]); }
-function hasAdminPermission() { return isSuperAdmin(); } // 全站管理權限（僅管理者與代理管理者）
+function hasAdminPermission() { return isSuperAdmin(); }
 function isLoggedInAny() { return isSuperAdmin() || isTeacher(); }
 function canManageClass(classIndex) {
     if (isSuperAdmin()) return true;
@@ -299,7 +299,7 @@ function triggerImportBackup() {
     input.click();
 }
 
-// === 帳號＋密碼登入驗證（支援管理者、代理管理者、6 班導師） ===
+// === 帳號＋密碼登入驗證（無明文帳號提示、關閉自動填入） ===
 function ensureLoggedIn() {
     if (isSuperAdmin()) return true;
     openLoginModal();
@@ -318,11 +318,11 @@ function openLoginModal() {
     openAppModal("🔐 校園後台登入（管理員 / 導師）", `
         <div class="modal-field">
             <label>帳號：</label>
-            <input type="text" id="modal-user-input" placeholder="例如 admin 或 class1d" autocomplete="username">
+            <input type="text" id="modal-user-input" placeholder="請輸入帳號" autocomplete="off">
         </div>
         <div class="modal-field">
             <label>密碼：</label>
-            <input type="password" id="modal-pwd-input" placeholder="請輸入密碼" autocomplete="current-password">
+            <input type="password" id="modal-pwd-input" placeholder="請輸入密碼" autocomplete="new-password">
         </div>
     `, async () => {
         const user = document.getElementById("modal-user-input").value.trim();
@@ -330,17 +330,14 @@ function openLoginModal() {
         if (!user || !pwd) return showToast("⚠️ 請同時輸入帳號與密碼", "warning");
         const h = await sha256(pwd);
 
-        // 檢查管理者
         const adminUserOk = user === (authCredentials.admin?.user || "admin");
         const adminPassOk = authCredentials.admin?.passHash ? h === authCredentials.admin.passHash : pwd === atob("bmFud2FuMjAyNg==");
         if (adminUserOk && adminPassOk) { forceCloseAppModal(); setLoginRole("admin"); return; }
 
-        // 檢查代理管理者
         const proxyUserOk = user === (authCredentials.proxy?.user || "proxy");
         const proxyPassOk = authCredentials.proxy?.passHash ? h === authCredentials.proxy.passHash : pwd === atob("YWdlbnQyMDI2");
         if (proxyUserOk && proxyPassOk) { forceCloseAppModal(); setLoginRole("proxy"); return; }
 
-        // 檢查 6 位班級導師
         for (const [roleKey, meta] of Object.entries(TEACHER_ROLE_MAP)) {
             const cred = authCredentials[roleKey] || { user: meta.defaultUser, passHash: null };
             const userOk = user === (cred.user || meta.defaultUser);
@@ -353,23 +350,19 @@ function openLoginModal() {
     setTimeout(() => document.getElementById("modal-user-input")?.focus(), 100);
 }
 
-// === 修改密碼（管理者可改自己/代理；導師可改自己） ===
+// === 修改密碼（移除帳號範例提示、關閉自動填入） ===
 function openChangePasswordModal() {
     if (!isLoggedInAny()) return openLoginModal();
     if (isTeacher()) {
         const label = getRoleLabel();
         openAppModal(`🔑 修改「${label}」密碼`, `
             <div class="modal-field">
-                <label>您的帳號（固定）：</label>
-                <input type="text" value="${authCredentials[currentRole]?.user || TEACHER_ROLE_MAP[currentRole].defaultUser}" disabled>
-            </div>
-            <div class="modal-field">
                 <label>輸入新密碼（至少 6 碼）：</label>
-                <input type="password" id="m-pwd-new" placeholder="請輸入您的新密碼">
+                <input type="password" id="m-pwd-new" placeholder="請輸入新密碼" autocomplete="new-password">
             </div>
             <div class="modal-field">
                 <label>再次確認新密碼：</label>
-                <input type="password" id="m-pwd-confirm" placeholder="請再輸入一次新密碼">
+                <input type="password" id="m-pwd-confirm" placeholder="請再次輸入新密碼" autocomplete="new-password">
             </div>
         `, async () => {
             const newPwd = document.getElementById("m-pwd-new").value.trim();
@@ -385,7 +378,6 @@ function openChangePasswordModal() {
         return;
     }
 
-    // 管理者 / 代理管理者修改自己或彼此帳密
     openAppModal("🔑 修改管理帳號與密碼", `
         <div class="modal-field">
             <label>要修改哪一組身分？</label>
@@ -396,11 +388,11 @@ function openChangePasswordModal() {
         </div>
         <div class="modal-field">
             <label>新帳號（留空則保留原帳號）：</label>
-            <input type="text" id="m-user-new" placeholder="例如：amy_admin">
+            <input type="text" id="m-user-new" placeholder="請輸入新帳號" autocomplete="off">
         </div>
         <div class="modal-field">
             <label>新密碼（至少 6 碼）：</label>
-            <input type="password" id="m-pwd-new" placeholder="請輸入新密碼">
+            <input type="password" id="m-pwd-new" placeholder="請輸入新密碼" autocomplete="new-password">
         </div>
     `, async () => {
         const role = document.getElementById("m-pwd-role").value;
@@ -416,11 +408,11 @@ function openChangePasswordModal() {
     });
 }
 
-// === 後台專屬：還原導師密碼（預設還原為 teacher2026） ===
+// === 後台專屬：還原導師密碼 ===
 function openResetTeacherPasswordModal() {
     if (!ensureLoggedIn()) return;
     const optionsHTML = Object.entries(TEACHER_ROLE_MAP)
-        .map(([k, v]) => `<option value="${k}">${v.className}導師（帳號：${authCredentials[k]?.user || v.defaultUser}）</option>`)
+        .map(([k, v]) => `<option value="${k}">${v.className}導師</option>`)
         .join("");
     openAppModal("🔄 還原導師預設密碼", `
         <div class="modal-field">
@@ -431,21 +423,20 @@ function openResetTeacherPasswordModal() {
             </select>
         </div>
         <p style="font-size:0.9rem; color:#555; line-height:1.5;">
-            還原後，密碼將會重設為預設密碼：<strong>teacher2026</strong>。<br>
-            導師登入後可隨時再自行修改成新密碼。
+            還原後，密碼將會重設為預設密碼，導師登入後可隨時自行修改成新密碼。
         </p>
     `, async () => {
         const target = document.getElementById("m-reset-role").value;
         if (target === "ALL") {
-            if (!confirm("確定要把全部六個班級導師的密碼都還原成 teacher2026 嗎？")) return;
+            if (!confirm("確定要把全部六個班級導師的密碼都還原嗎？")) return;
             for (const [k, v] of Object.entries(TEACHER_ROLE_MAP)) {
                 authCredentials[k] = { user: authCredentials[k]?.user || v.defaultUser, passHash: null };
             }
-            await saveToCloud({ authCredentials }, "🔄 已將全部六位導師密碼還原為 teacher2026！");
+            await saveToCloud({ authCredentials }, "🔄 已將全部六位導師密碼還原為預設值！");
         } else {
             const meta = TEACHER_ROLE_MAP[target];
             authCredentials[target] = { user: authCredentials[target]?.user || meta.defaultUser, passHash: null };
-            await saveToCloud({ authCredentials }, `🔄 已還原「${meta.className}導師」密碼為 teacher2026！`);
+            await saveToCloud({ authCredentials }, `🔄 已還原「${meta.className}導師」密碼為預設值！`);
         }
         forceCloseAppModal();
     }, "確認還原");
@@ -462,7 +453,6 @@ function setLoginRole(role) {
     loginBtn.classList.toggle("logged-in", anyLogin);
     adminBannerEl.style.display = anyLogin ? "flex" : "none";
 
-    // 動態產生頂部綠色管理列按鈕
     if (adminBannerActionsEl) {
         if (superAdmin) {
             adminBannerActionsEl.innerHTML = `
@@ -787,7 +777,7 @@ function closeLightbox(e) { if (e.target.id === "lightbox-modal") forceCloseLigh
 function forceCloseLightbox() { document.getElementById("lightbox-modal").classList.remove("open"); }
 document.addEventListener("keydown", e => { if (!document.getElementById("lightbox-modal").classList.contains("open")) return; if (e.key === "Escape") forceCloseLightbox(); if (e.key === "ArrowLeft") changeLightboxImage(-1); if (e.key === "ArrowRight") changeLightboxImage(1); });
 
-// === 4. 親師意見回饋（導師可回覆與管理自己班級的留言） ===
+// === 4. 親師意見回饋 ===
 feedbackForm.addEventListener("submit", function(e) {
     e.preventDefault();
     const targetClass = document.getElementById("fb-class").value;
