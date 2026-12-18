@@ -3,251 +3,190 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>南灣分校｜校園資訊與親師互動網</title>
-    <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🏫</text></svg>">
-    <meta name="theme-color" content="#29b6f6">
-    <meta name="apple-mobile-web-app-capable" content="yes">
-    <meta name="apple-mobile-web-app-title" content="南灣分校">
+    <title>屏東縣恆春國小南灣分校</title>
     <link rel="stylesheet" href="style.css">
+    <!-- Firebase SDK (compat 版) -->
     <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 </head>
 <body>
-
-    <header id="site-header">
-        <div class="header-bg-tools">
-            <button id="btn-change-banner" class="btn-banner" onclick="triggerBannerUpload()">🖼️ 更換橫幅底圖</button>
-            <button id="btn-reset-banner" class="btn-banner" onclick="resetBanner()" style="display: none;">↩ 還原預設</button>
-        </div>
-        <div class="header-content">
-            <div class="header-mascot">
-                <span class="float-icon">☀️</span>
-                <span class="bounce-icon">🏫</span>
-                <span class="float-icon delay">🌈</span>
-            </div>
-            <h1>恆春國小 南灣分校</h1>
-            <p>溫暖、活力、充滿陽光的學習園地</p>
-        </div>
-    </header>
-
-    <!-- 管理者登入後的醒目提示列（含修改密碼、備份/還原） -->
-    <div id="admin-banner" class="admin-mode-banner" style="display: none;">
-        <span id="admin-banner-text">✅ 已登入管理模式</span>
-        <div class="admin-banner-actions">
-            <button class="btn-small" onclick="openChangePasswordModal()">🔑 修改密碼</button>
-            <button class="btn-small" onclick="exportBackupJSON()">💾 下載備份</button>
-            <button class="btn-small" onclick="triggerImportBackup()">📂 還原備份</button>
-            <button class="btn-danger" onclick="logoutAdmin()">🔓 登出</button>
-        </div>
+    <!-- 頂部管理模式提示列 -->
+    <div id="admin-banner" class="admin-banner" style="display: none;">
+        <span id="admin-banner-text">✅ 管理模式啟用中</span>
+        <div class="admin-banner-actions"></div>
     </div>
 
-    <div class="page-layout">
+    <div class="layout-container">
+        <!-- 左側導覽欄 -->
         <aside class="sidebar">
-            <div class="sidebar-card">
-                <div class="sidebar-title">
-                    <span class="wiggle-icon">🧭</span>
-                    <span>校園導覽</span>
-                </div>
-                <nav class="side-nav">
-                    <a href="#news" class="nav-news active"><span class="nav-emoji">📢</span><span class="nav-text">最新消息</span></a>
-                    <a href="#bulletin" class="nav-bulletin"><span class="nav-emoji">📌</span><span class="nav-text">學校公佈欄</span></a>
-                    <a href="#albums" class="nav-albums"><span class="nav-emoji">📸</span><span class="nav-text">班級相簿</span></a>
-                    <a href="#parent-teacher" class="nav-parent"><span class="nav-emoji">💬</span><span class="nav-text">親師溝通</span></a>
-                    <a href="#info" class="nav-info"><span class="nav-emoji">💡</span><span class="nav-text">資訊分享</span></a>
-                    <a href="#media" class="nav-media"><span class="nav-emoji">🎬</span><span class="nav-text">活動影音</span></a>
-                </nav>
-
-                <div class="sidebar-auth">
-                    <button id="btn-login" class="btn-primary sidebar-login-btn">🔐 管理者登入</button>
-                    <p id="cloud-status" class="cloud-status">☁️ 雲端連線中...</p>
-                </div>
-
-                <div class="sidebar-deco">
-                    <span class="float-icon">🐚</span>
-                    <span class="bounce-icon">🌻</span>
-                    <span class="float-icon delay">🌊</span>
-                </div>
+            <div class="sidebar-brand">
+                <div class="brand-icon">🏫</div>
+                <h2>南灣分校</h2>
+                <p>恆春國小</p>
+            </div>
+            <nav class="sidebar-nav">
+                <a href="#news">📢 最新消息</a>
+                <a href="#bulletin">📅 公佈欄與表單</a>
+                <a href="#info">💡 資訊分享區</a>
+                <a href="#album">📷 班級相簿</a>
+                <a href="#video">🎬 活動精華影片</a>
+                <a href="#honor">🌟 校園榮譽榜</a>
+                <a href="#feedback">📬 親師意見回饋</a>
+            </nav>
+            <div class="sidebar-footer">
+                <button id="btn-login" class="btn-login">🔐 管理者 / 導師登入</button>
+                <div id="cloud-status" class="cloud-status">⏳ 連線雲端中...</div>
             </div>
         </aside>
 
-        <main class="container">
-            <!-- 1. 最新消息 -->
-            <section id="news" class="card">
-                <div class="deco-sticker sticker-yellow float-icon">📣</div>
-                <div class="section-header" style="border-bottom-color: #ffd54f;">
-                    <h2>📢 學校最新消息</h2>
-                    <button id="btn-add-news" class="btn-small" onclick="openNewsModal()" style="display: none;">➕ 新增公告</button>
+        <!-- 右側主內容區 -->
+        <main class="main-content">
+            <!-- 頂部橫幅 -->
+            <header id="site-header" class="site-header">
+                <div class="header-overlay">
+                    <h1>屏東縣恆春國小南灣分校</h1>
+                    <p>陽光・海洋・快樂學習的校園天地</p>
+                    <div class="header-actions">
+                        <button class="btn-small" onclick="triggerBannerUpload()">🖼️ 更換橫幅底圖</button>
+                        <button id="btn-reset-banner" class="btn-small" onclick="resetBanner()" style="display: none;">↩ 還原預設底圖</button>
+                    </div>
                 </div>
-                <div class="search-bar-wrap">
+            </header>
+
+            <!-- 1. 學校最新消息 -->
+            <section id="news" class="card section-news">
+                <div class="section-header">
+                    <h2>📢 學校最新消息</h2>
+                    <button id="btn-add-news" class="btn-primary" style="display: none;" onclick="openNewsModal()">➕ 新增公告</button>
+                </div>
+                <div class="search-box">
                     <input type="text" id="news-search" placeholder="🔍 輸入關鍵字搜尋公告..." oninput="renderNews()">
                 </div>
-                <ul id="news-list" class="list-group"></ul>
+                <ul id="news-list" class="news-list"></ul>
             </section>
 
-            <!-- 2. 學校公佈欄 -->
-            <section id="bulletin" class="card">
-                <div class="deco-sticker sticker-blue wiggle-icon">🗓️</div>
-                <h2>📌 學校公佈欄</h2>
+            <!-- 2. 公佈欄與行事曆 -->
+            <section id="bulletin" class="card section-bulletin">
                 <div class="grid-2">
-                    <div class="info-box">
-                        <div class="box-header">
+                    <div class="sub-card">
+                        <div class="section-header">
                             <h3>📅 本週行事曆提醒</h3>
-                            <div class="item-actions">
-                                <button class="btn-small" onclick="copyCalendarToLine()">📋 複製分享</button>
-                                <button id="btn-edit-calendar" class="btn-small" onclick="openCalendarModal()" style="display: none;">✏️ 編輯</button>
-                            </div>
+                            <button id="btn-edit-calendar" class="btn-small" style="display: none;" onclick="openCalendarModal()">✏️ 編輯</button>
                         </div>
-                        <div id="calendar-display" style="white-space: pre-wrap;"></div>
+                        <div id="calendar-display" class="calendar-text"></div>
                     </div>
-                    <div class="info-box">
-                        <div class="box-header">
+                    <div class="sub-card">
+                        <div class="section-header">
                             <h3>📎 常用表單下載</h3>
-                            <button id="btn-add-form" class="btn-small" onclick="openLinkModal('form')" style="display: none;">➕ 新增連結</button>
+                            <button id="btn-add-form" class="btn-small" style="display: none;" onclick="openLinkModal('form')">➕ 新增</button>
                         </div>
-                        <div id="forms-list"></div>
+                        <div id="forms-list" class="forms-list"></div>
                     </div>
                 </div>
             </section>
 
-            <!-- 3. 班級相簿 -->
-            <section id="albums" class="card">
-                <div class="deco-sticker sticker-green bounce-icon">🎒</div>
-                <h2>📸 班級相簿</h2>
-                <p class="hint" id="auth-status">※ 點選班級即可進入瀏覽照片；若需上傳或管理，請從左側導覽欄「管理者登入」。</p>
+            <!-- 3. 資訊分享區 -->
+            <section id="info" class="card section-info">
+                <div class="section-header">
+                    <h2>💡 資訊分享區</h2>
+                    <button id="btn-add-info" class="btn-primary" style="display: none;" onclick="openLinkModal('info')">➕ 新增連結</button>
+                </div>
+                <ul id="info-list" class="info-list"></ul>
+            </section>
+
+            <!-- 4. 班級相簿 -->
+            <section id="album" class="card section-album">
+                <div class="section-header">
+                    <h2>📷 班級相簿</h2>
+                </div>
+                <p id="auth-status" class="auth-status">※ 點選班級即可進入瀏覽照片；若需上傳或管理，請從左側導覽欄登入。</p>
                 <div id="album-breadcrumb" class="breadcrumb" style="display: none;"></div>
                 <div id="album-view"></div>
             </section>
 
-            <!-- 4. 親師溝通園地 -->
-            <section id="parent-teacher" class="card">
-                <div class="deco-sticker sticker-pink float-icon delay">💌</div>
-                <h2>💬 親師溝通園地</h2>
-                <div class="info-box">
-                    <h3>📝 線上意見回饋</h3>
-                    <form id="feedback-form" class="feedback-form">
-                        <div class="form-group">
-                            <label for="fb-class">相關班級：</label>
-                            <select id="fb-class" required>
-                                <option value="全校性建議">全校性建議</option>
-                                <option value="一年丁班">一年丁班</option>
-                                <option value="二年丁班">二年丁班</option>
-                                <option value="三年戊班">三年戊班</option>
-                                <option value="四年戊班">四年戊班</option>
-                                <option value="五年戊班">五年戊班</option>
-                                <option value="六年己班">六年己班</option>
-                            </select>
-                        </div>
-                        <div class="form-group">
-                            <label for="fb-name">家長姓名（留空即為匿名）：</label>
-                            <input type="text" id="fb-name" placeholder="例如：王小明爸爸（不填寫則為匿名）">
-                        </div>
-                        <div class="form-group">
-                            <label for="fb-content">意見或建議內容：</label>
-                            <textarea id="fb-content" rows="3" placeholder="請輸入您想對老師或學校說的話..." required></textarea>
-                        </div>
-                        <button type="submit" class="btn-primary" style="width: 100%;">📨 送出意見回饋</button>
-                    </form>
+            <!-- 5. 活動精華影片 -->
+            <section id="video" class="card section-video">
+                <div class="section-header">
+                    <h2>🎬 活動精華影片</h2>
+                    <button class="btn-primary" onclick="openVideoModal()">➕ 新增影片</button>
                 </div>
-
-                <div class="info-box" style="margin-top: 1.5rem; border-color: #f48fb1; background-color: #fff5f8;">
-                    <div class="box-header">
-                        <h3 id="feedback-list-title">📬 意見回饋留言板</h3>
-                    </div>
-                    <div id="feedback-filter-bar" class="filter-bar"></div>
-                    <div id="feedback-list"></div>
-                </div>
+                <div id="video-display"></div>
             </section>
 
-            <!-- 5. 資訊分享區 -->
-            <section id="info" class="card">
-                <div class="deco-sticker sticker-purple wiggle-icon">📚</div>
-                <div class="section-header" style="border-bottom-color: #ce93d8;">
-                    <h2>💡 資訊分享區</h2>
-                    <button id="btn-add-info" class="btn-small" onclick="openLinkModal('info')" style="display: none;">➕ 新增資源</button>
+            <!-- 6. 校園榮譽榜 -->
+            <section id="honor" class="card section-honor">
+                <div class="section-header">
+                    <h2>🌟 校園榮譽榜</h2>
+                    <button class="btn-primary" onclick="triggerHonorUpload()">📷 上傳照片</button>
                 </div>
-                <ul id="info-list" class="list-group"></ul>
+                <div id="honor-display"></div>
             </section>
 
-            <!-- 6. 活動照片與影片區 -->
-            <section id="media" class="card">
-                <div class="deco-sticker sticker-orange bounce-icon">🎵</div>
-                <h2>🎬 活動照片與影片區</h2>
-                <div class="grid-2">
-                    <div class="video-box">
-                        <div class="box-header">
-                            <h3>🎵 活動精華影片</h3>
-                            <button class="btn-small" onclick="openVideoModal()">➕ 新增影片</button>
-                        </div>
-                        <div id="video-display"></div>
+            <!-- 7. 親師意見回饋 -->
+            <section id="feedback" class="card section-feedback">
+                <h2>📬 親師意見回饋</h2>
+                <form id="feedback-form" class="feedback-form">
+                    <div class="form-row">
+                        <select id="fb-class">
+                            <option value="全校性建議">全校性建議</option>
+                            <option value="一年丁班">一年丁班</option>
+                            <option value="二年丁班">二年丁班</option>
+                            <option value="三年戊班">三年戊班</option>
+                            <option value="四年戊班">四年戊班</option>
+                            <option value="五年戊班">五年戊班</option>
+                            <option value="六年己班">六年己班</option>
+                        </select>
+                        <input type="text" id="fb-name" placeholder="您的稱呼（選填，留空則為匿名家長）">
                     </div>
-                    <div class="video-box">
-                        <div class="box-header">
-                            <h3>🌟 校園榮譽榜照片</h3>
-                            <button class="btn-small" onclick="triggerHonorUpload()">📷 上傳照片</button>
-                        </div>
-                        <div id="honor-display"></div>
-                    </div>
-                </div>
+                    <textarea id="fb-content" rows="3" placeholder="歡迎留下您的寶貴建議或鼓勵..." required></textarea>
+                    <button type="submit" class="btn-primary">📨 送出回饋</button>
+                </form>
+
+                <h3 id="feedback-list-title" style="margin-top: 1.5rem;">📬 意見回饋留言板</h3>
+                <div id="feedback-filter-bar" class="filter-bar"></div>
+                <div id="feedback-list" class="feedback-list"></div>
             </section>
+
+            <!-- 頁尾學校資訊（已移除技術說明字樣） -->
+            <footer class="site-footer">
+                <div id="footer-info-box" class="footer-info-box"></div>
+                <p class="footer-copy">© 2026 屏東縣恆春國小南灣分校</p>
+            </footer>
         </main>
     </div>
 
-    <!-- 🔍 照片燈箱放大瀏覽器（含單張下載按鈕） -->
-    <div id="lightbox-modal" class="lightbox-modal" onclick="closeLightbox(event)">
-        <button class="lightbox-close" onclick="forceCloseLightbox()" title="關閉">✕</button>
-        <button class="lightbox-nav prev" onclick="changeLightboxImage(-1, event)" title="上一張">❮</button>
-        <div class="lightbox-content" onclick="event.stopPropagation()">
-            <img id="lightbox-img" src="" alt="放大預覽">
-            <div class="lightbox-footer">
-                <p id="lightbox-caption"></p>
-                <a id="lightbox-download" class="btn-primary" href="#" download="nanwan-photo.jpg">⬇️ 下載照片</a>
-            </div>
-        </div>
-        <button class="lightbox-nav next" onclick="changeLightboxImage(1, event)" title="下一張">❯</button>
-    </div>
-
-    <!-- 🪟 通用自訂彈出視窗 -->
-    <div id="app-modal" class="app-modal" onclick="closeAppModal(event)">
-        <div class="app-modal-box" onclick="event.stopPropagation()">
-            <div class="app-modal-header">
+    <!-- 通用自訂彈出視窗 -->
+    <div id="app-modal" class="modal" onclick="closeAppModal(event)">
+        <div class="modal-content">
+            <div class="modal-header">
                 <h3 id="app-modal-title">標題</h3>
-                <button class="modal-close-btn" onclick="forceCloseAppModal()">✕</button>
+                <button class="modal-close" onclick="forceCloseAppModal()">×</button>
             </div>
-            <div id="app-modal-body" class="app-modal-body"></div>
-            <div class="app-modal-footer">
+            <div id="app-modal-body" class="modal-body"></div>
+            <div class="modal-footer">
                 <button class="btn-small" onclick="forceCloseAppModal()">取消</button>
                 <button id="app-modal-confirm" class="btn-primary">確認儲存</button>
             </div>
         </div>
     </div>
 
-    <div id="toast-container" class="toast-container"></div>
-    <button id="btn-back-to-top" class="back-to-top" onclick="scrollToTop()" title="回到頂部">⬆️</button>
+    <!-- 照片全螢幕燈箱 -->
+    <div id="lightbox-modal" class="lightbox" onclick="closeLightbox(event)">
+        <button class="lightbox-close" onclick="forceCloseLightbox()">×</button>
+        <button class="lightbox-nav prev" onclick="changeLightboxImage(-1, event)">‹</button>
+        <div class="lightbox-content">
+            <img id="lightbox-img" src="" alt="放大預覽">
+            <div class="lightbox-bar">
+                <span id="lightbox-caption"></span>
+                <a id="lightbox-download" class="btn-primary" download>⬇️ 下載照片</a>
+            </div>
+        </div>
+        <button class="lightbox-nav next" onclick="changeLightboxImage(1, event)">›</button>
+    </div>
 
-    <footer>
-        <div id="footer-info-box" class="footer-info-box"></div>
-        <p style="margin-top: 0.8rem;">© 2026 恆春國小南灣分校 | 本網站使用 HTML/CSS/JS 與 Firebase 製作並託管於 GitHub Pages</p>
-    </footer>
+    <!-- 浮動提示框容器 -->
+    <div id="toast-container" class="toast-container"></div>
 
     <script src="script.js"></script>
-    <script>
-        const navLinks = document.querySelectorAll('.side-nav a');
-        const sections = document.querySelectorAll('main section.card');
-        const backToTopBtn = document.getElementById('btn-back-to-top');
-
-        window.addEventListener('scroll', () => {
-            let currentId = '';
-            sections.forEach(sec => {
-                const top = sec.offsetTop - 160;
-                if (window.scrollY >= top) currentId = sec.getAttribute('id');
-            });
-            if (currentId) {
-                navLinks.forEach(link => link.classList.toggle('active', link.getAttribute('href') === '#' + currentId));
-            }
-            if (window.scrollY > 350) backToTopBtn.classList.add('show');
-            else backToTopBtn.classList.remove('show');
-        });
-        function scrollToTop() { window.scrollTo({ top: 0, behavior: 'smooth' }); }
-    </script>
 </body>
 </html>
