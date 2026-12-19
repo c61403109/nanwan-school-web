@@ -110,12 +110,12 @@ const defaultInfoLinks = [
     { title: "🚌 恆春半島親子週末好去處指南", url: "#" }
 ];
 const defaultAlbums = [
-    { id: 1, name: "一年丁班", desc: "記錄一年級新生學習與活力點滴", cover: "", folders: [] },
-    { id: 2, name: "二年丁班", desc: "探索世界與快樂成長每一天", cover: "", folders: [] },
-    { id: 3, name: "三年戊班", desc: "合作學習與多元體驗活動剪影", cover: "", folders: [] },
-    { id: 4, name: "四年戊班", desc: "在地文化探索與團隊挑戰紀錄", cover: "", folders: [] },
-    { id: 5, name: "五年戊班", desc: "高年級自主學習與精彩活動", cover: "", folders: [] },
-    { id: 6, name: "六年己班", desc: "畢業前夕的珍貴回憶與榮耀", cover: "", folders: [] }
+    { id: 1, name: "一年丁班", desc: "記錄一年級新生學習與活力點滴", cover: "", coverPos: "50% 50%", folders: [] },
+    { id: 2, name: "二年丁班", desc: "探索世界與快樂成長每一天", cover: "", coverPos: "50% 50%", folders: [] },
+    { id: 3, name: "三年戊班", desc: "合作學習與多元體驗活動剪影", cover: "", coverPos: "50% 50%", folders: [] },
+    { id: 4, name: "四年戊班", desc: "在地文化探索與團隊挑戰紀錄", cover: "", coverPos: "50% 50%", folders: [] },
+    { id: 5, name: "五年戊班", desc: "高年級自主學習與精彩活動", cover: "", coverPos: "50% 50%", folders: [] },
+    { id: 6, name: "六年己班", desc: "畢業前夕的珍貴回憶與榮耀", cover: "", coverPos: "50% 50%", folders: [] }
 ];
 const defaultSchoolContact = {
     address: "屏東縣恆春鎮南灣路仁愛巷87號",
@@ -306,7 +306,7 @@ function triggerImportBackup() {
     input.click();
 }
 
-// === 帳號＋密碼登入驗證（無明文帳號提示、關閉自動填入） ===
+// === 帳號＋密碼登入驗證 ===
 function ensureLoggedIn() {
     if (isSuperAdmin()) return true;
     openLoginModal();
@@ -357,7 +357,7 @@ function openLoginModal() {
     setTimeout(() => document.getElementById("modal-user-input")?.focus(), 100);
 }
 
-// === 修改密碼（移除帳號範例提示、關閉自動填入） ===
+// === 修改密碼 ===
 function openChangePasswordModal() {
     if (!isLoggedInAny()) return openLoginModal();
     if (isTeacher()) {
@@ -498,7 +498,7 @@ function setLoginRole(role) {
     renderAll();
 }
 
-// === 1. 最新消息（已加入一鍵直接跳轉 LINE 分享） ===
+// === 1. 最新消息 ===
 function renderNews() {
     const el = document.getElementById("news-list");
     const kw = (document.getElementById("news-search")?.value || "").trim().toLowerCase();
@@ -583,7 +583,7 @@ function openNewsModal(idx = null) {
 function togglePinNews(idx) { if (!ensureLoggedIn()) return; newsList[idx].pinned = !newsList[idx].pinned; saveNews(newsList[idx].pinned ? "📌 已置頂公告" : "已取消置頂"); renderNews(); }
 function deleteNews(idx) { if (!ensureLoggedIn()) return; if (confirm("確定要刪除這則公告嗎？")) { newsList.splice(idx, 1); saveNews("🗑️ 公告已刪除"); renderNews(); } }
 
-// === 2. 公佈欄與資訊分享（已加入行事曆專屬「💬 傳 LINE」與「📋 複製」按鈕） ===
+// === 2. 公佈欄與資訊分享 ===
 function renderCalendarAndForms() {
     const calEl = document.getElementById("calendar-display");
     calEl.textContent = calendarText;
@@ -647,7 +647,7 @@ function openLinkModal(type, idx = null) {
 function deleteFormLink(idx) { if (!ensureLoggedIn()) return; if (confirm("確定刪除？")) { formLinks.splice(idx, 1); saveForms("🗑️ 已刪除"); renderCalendarAndForms(); } }
 function deleteInfoLink(idx) { if (!ensureLoggedIn()) return; if (confirm("確定刪除？")) { infoLinks.splice(idx, 1); saveInfoLinks("🗑️ 已刪除"); renderInfoLinks(); } }
 
-// === 3. 班級相簿（已加入一鍵直接跳轉 LINE 分享） ===
+// === 3. 班級相簿（封面 & 資料夾縮圖 皆支援「🎯 調位置」滑桿） ===
 function shareAlbumToLine(classIdx, folderIdx = null) {
     const cls = albums[classIdx];
     const baseUrl = window.location.href.split("#")[0];
@@ -673,8 +673,17 @@ function renderClassList() {
     albumViewEl.innerHTML = `<div class="grid-3">` + albums.map((album, index) => {
         const fc = album.folders ? album.folders.length : 0;
         const canEdit = canManageClass(index);
-        const coverHTML = album.cover ? `<img src="${album.cover}" alt="${album.name}">` : `<span>📷 ${canEdit ? "尚未設定封面" : "精彩照片整理中"}<br>（共 ${fc} 個資料夾）</span>`;
-        const adminHTML = canEdit ? `<div class="admin-tools"><button class="btn-small" onclick="triggerCoverUpload(event, ${index})">🖼️ 換封面</button><button class="btn-small" onclick="editClassMeta(event, ${index})">✏️ 編輯</button></div>` : "";
+        const pos = album.coverPos || "50% 50%";
+        const coverHTML = album.cover
+            ? `<img src="${album.cover}" alt="${album.name}" style="object-position: ${pos};">`
+            : `<span>📷 ${canEdit ? "尚未設定封面" : "精彩照片整理中"}<br>（共 ${fc} 個資料夾）</span>`;
+        const adminHTML = canEdit
+            ? `<div class="admin-tools">
+                <button class="btn-small" onclick="triggerCoverUpload(event, ${index})">🖼️ 換封面</button>
+                ${album.cover ? `<button class="btn-small" onclick="openCoverPosModal(event, ${index})">🎯 調位置</button>` : ""}
+                <button class="btn-small" onclick="editClassMeta(event, ${index})">✏️ 編輯</button>
+               </div>`
+            : "";
         return `<div class="album-card clickable" onclick="openClass(${index})"><div><div class="placeholder-img">${coverHTML}</div><h3 class="album-title">${album.name}</h3><p>${album.desc}</p><p style="font-size:0.9rem; color:#666; margin-top:0.3rem;">📁 ${fc} 個活動資料夾</p></div>${adminHTML}</div>`;
     }).join("") + `</div>`;
 }
@@ -689,8 +698,9 @@ function renderFolderList(classIdx) {
         html += `<div class="grid-3">` + cls.folders.map((folder, fIdx) => {
             const pc = folder.photoCount !== undefined ? folder.photoCount : (folder.photos ? folder.photos.length : 0);
             const thumb = folder.thumb || (folder.photos && folder.photos[0] ? folder.photos[0].dataUrl : "");
-            const thumbHTML = thumb ? `<div class="placeholder-img"><img src="${thumb}" alt="${folder.name}"></div>` : `<div class="folder-icon">📁</div>`;
-            const adminHTML = canEdit ? `<div class="admin-tools" style="justify-content:center;"><button class="btn-small" onclick="renameFolder(event, ${classIdx}, ${fIdx})">✏️ 改名</button><button class="btn-danger" onclick="deleteFolder(event, ${classIdx}, ${fIdx})">🗑️</button></div>` : "";
+            const thumbPos = folder.thumbPos || "50% 50%";
+            const thumbHTML = thumb ? `<div class="placeholder-img"><img src="${thumb}" alt="${folder.name}" style="object-position: ${thumbPos};"></div>` : `<div class="folder-icon">📁</div>`;
+            const adminHTML = canEdit ? `<div class="admin-tools" style="justify-content:center;">${thumb ? `<button class="btn-small" onclick="openFolderThumbPosModal(event, ${classIdx}, ${fIdx})">🎯 調位置</button>` : ""}<button class="btn-small" onclick="renameFolder(event, ${classIdx}, ${fIdx})">✏️ 改名</button><button class="btn-danger" onclick="deleteFolder(event, ${classIdx}, ${fIdx})">🗑️</button></div>` : "";
             return `<div class="folder-card clickable" onclick="openFolder(${classIdx}, ${fIdx})">${thumbHTML}<h3 class="album-title" style="text-align:center;">${folder.name}</h3><p style="text-align:center; color:#666; font-size:0.95rem;">共 ${pc} 張照片</p>${adminHTML}</div>`;
         }).join("") + `</div>`;
     }
@@ -748,9 +758,75 @@ async function openFolder(ci, fi) {
         console.warn("讀取獨立相簿失敗，使用本地暫存：", e);
     }
 }
-function triggerCoverUpload(e, i) { e.stopPropagation(); if (!ensureCanManageClass(i)) return; const inp = document.createElement("input"); inp.type = "file"; inp.accept = "image/*"; inp.onchange = async ev => { const f = ev.target.files[0]; if (!f) return; albums[i].cover = await compressImage(f, 600, 0.7); saveData("🖼️ 封面已更新！"); render(); }; inp.click(); }
+function triggerCoverUpload(e, i) { e.stopPropagation(); if (!ensureCanManageClass(i)) return; const inp = document.createElement("input"); inp.type = "file"; inp.accept = "image/*"; inp.onchange = async ev => { const f = ev.target.files[0]; if (!f) return; albums[i].cover = await compressImage(f, 600, 0.7); albums[i].coverPos = "50% 50%"; saveData("🖼️ 封面已更新！"); render(); }; inp.click(); }
+
+// 調整「班級封面」縮圖位置
+function openCoverPosModal(e, i) {
+    e.stopPropagation();
+    if (!ensureCanManageClass(i)) return;
+    const album = albums[i];
+    if (!album.cover) return showToast("請先上傳封面照片！", "warning");
+    openThumbPosModalCommon("🎯 調整班級封面位置", album.cover, album.coverPos || "50% 50%", (newPos) => {
+        albums[i].coverPos = newPos;
+        saveData("🎯 班級封面位置已儲存並同步！");
+        forceCloseAppModal();
+        render();
+    });
+}
+
+// 調整「活動資料夾」縮圖位置
+function openFolderThumbPosModal(e, ci, fi) {
+    e.stopPropagation();
+    if (!ensureCanManageClass(ci)) return;
+    const folder = albums[ci].folders[fi];
+    const thumb = folder.thumb || (folder.photos && folder.photos[0] ? folder.photos[0].dataUrl : "");
+    if (!thumb) return showToast("這個資料夾還沒有縮圖喔！", "warning");
+    openThumbPosModalCommon("🎯 調整活動資料夾縮圖位置", thumb, folder.thumbPos || "50% 50%", (newPos) => {
+        albums[ci].folders[fi].thumbPos = newPos;
+        saveData("🎯 資料夾縮圖位置已儲存並同步！");
+        forceCloseAppModal();
+        render();
+    });
+}
+
+// 共用的滑桿調整縮圖位置視窗
+function openThumbPosModalCommon(title, imgSrc, currentPos, onSave) {
+    const parts = currentPos.split(" ");
+    const curX = parseInt(parts[0]) || 50;
+    const curY = parseInt(parts[1]) || 50;
+
+    openAppModal(title, `
+        <div style="text-align:center; margin-bottom:1rem;">
+            <div style="width:100%; max-width:320px; height:160px; margin:0 auto; border-radius:14px; overflow:hidden; border:2px solid #81c784; background:#f1f8e9;">
+                <img id="cover-pos-preview" src="${imgSrc}" style="width:100%; height:100%; object-fit:cover; object-position:${curX}% ${curY}%;">
+            </div>
+            <p style="font-size:0.82rem; color:#666; margin-top:0.4rem;">拖動下方滑桿，將畫面重點（例如頭部/臉部）移到框內</p>
+        </div>
+        <div class="modal-field">
+            <label>上下位置（往左拉可露出頭部）：<span id="pos-y-val">${curY}%</span></label>
+            <input type="range" id="m-pos-y" min="0" max="100" value="${curY}" oninput="updateCoverPosPreview()">
+        </div>
+        <div class="modal-field">
+            <label>左右位置：<span id="pos-x-val">${curX}%</span></label>
+            <input type="range" id="m-pos-x" min="0" max="100" value="${curX}" oninput="updateCoverPosPreview()">
+        </div>
+    `, () => {
+        const x = document.getElementById("m-pos-x").value;
+        const y = document.getElementById("m-pos-y").value;
+        onSave(`${x}% ${y}%`);
+    }, "確認儲存位置");
+}
+
+function updateCoverPosPreview() {
+    const x = document.getElementById("m-pos-x").value;
+    const y = document.getElementById("m-pos-y").value;
+    document.getElementById("pos-x-val").textContent = `${x}%`;
+    document.getElementById("pos-y-val").textContent = `${y}%`;
+    document.getElementById("cover-pos-preview").style.objectPosition = `${x}% ${y}%`;
+}
+
 function editClassMeta(e, i) { e.stopPropagation(); if (!ensureCanManageClass(i)) return; openAppModal("✏️ 編輯班級資訊", `<div class="modal-field"><label>班級名稱：</label><input id="m-cls-name" value="${albums[i].name}"></div><div class="modal-field"><label>相簿簡介：</label><input id="m-cls-desc" value="${albums[i].desc}"></div>`, () => { const n = document.getElementById("m-cls-name").value.trim(), d = document.getElementById("m-cls-desc").value.trim(); if (!n) return; albums[i].name = n; albums[i].desc = d; saveData("✏️ 班級資訊已更新！"); forceCloseAppModal(); render(); }); }
-function addFolder(i) { if (!ensureCanManageClass(i)) return; openAppModal("➕ 新增活動資料夾", `<div class="modal-field"><label>資料夾名稱：</label><input id="m-folder-name" placeholder="例如：2026 校外教學"></div>`, () => { const n = document.getElementById("m-folder-name").value.trim(); if (!n) return; if (!albums[i].folders) albums[i].folders = []; albums[i].folders.push({ name: n, photos: [], photoCount: 0, thumb: "" }); saveData("📁 新資料夾已建立！"); forceCloseAppModal(); render(); }); }
+function addFolder(i) { if (!ensureCanManageClass(i)) return; openAppModal("➕ 新增活動資料夾", `<div class="modal-field"><label>資料夾名稱：</label><input id="m-folder-name" placeholder="例如：2026 校外教學"></div>`, () => { const n = document.getElementById("m-folder-name").value.trim(); if (!n) return; if (!albums[i].folders) albums[i].folders = []; albums[i].folders.push({ name: n, photos: [], photoCount: 0, thumb: "", thumbPos: "50% 50%" }); saveData("📁 新資料夾已建立！"); forceCloseAppModal(); render(); }); }
 function renameFolder(e, ci, fi) { e.stopPropagation(); if (!ensureCanManageClass(ci)) return; openAppModal("✏️ 重新命名資料夾", `<div class="modal-field"><label>新名稱：</label><input id="m-folder-rename" value="${albums[ci].folders[fi].name}"></div>`, () => { const n = document.getElementById("m-folder-rename").value.trim(); if (!n) return; albums[ci].folders[fi].name = n; saveData("✏️ 已重新命名！"); forceCloseAppModal(); render(); }); }
 function deleteFolder(e, ci, fi) { e.stopPropagation(); if (!ensureCanManageClass(ci)) return; if (confirm(`確定刪除「${albums[ci].folders[fi].name}」？`)) { albums[ci].folders.splice(fi, 1); saveData("🗑️ 已刪除"); render(); } }
 function triggerPhotoUpload(ci, fi) {
@@ -778,7 +854,8 @@ function triggerPhotoUpload(ci, fi) {
                 folders: (a.folders || []).map(fd => ({
                     name: fd.name,
                     photoCount: fd.photoCount || (fd.photos ? fd.photos.length : 0),
-                    thumb: fd.thumb || (fd.photos && fd.photos[0] ? fd.photos[0].dataUrl : "")
+                    thumb: fd.thumb || (fd.photos && fd.photos[0] ? fd.photos[0].dataUrl : ""),
+                    thumbPos: fd.thumbPos || "50% 50%"
                 }))
             }));
             await saveToCloud({ albums: lightweightAlbums }, `📷 已上傳 ${files.length} 張照片！`);
@@ -878,7 +955,7 @@ function deleteReply(idx) { if (!canManageFeedback(feedbacks[idx].targetClass)) 
 function toggleHideFeedback(idx) { if (!canManageFeedback(feedbacks[idx].targetClass)) return; feedbacks[idx].hidden = !feedbacks[idx].hidden; saveFeedbacks(feedbacks[idx].hidden ? "🙈 已隱藏" : "👁️ 已顯示"); renderFeedbackList(); }
 function deleteFeedback(idx) { if (!ensureLoggedIn()) return; if (confirm("確定永久刪除這則留言？")) { feedbacks.splice(idx, 1); saveFeedbacks("🗑️ 已刪除"); renderFeedbackList(); } }
 
-// === 5. 活動精華影片（方案 1 固定高度捲動 ＋ 方案 2 可收合展開） ===
+// === 5. 活動精華影片 ===
 function extractYoutubeId(url) { const m = url.match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|embed\/|shorts\/))([^&?#\s]{11})/); return m ? m[1] : null; }
 function toggleVideoListExpand() {
     isVideoListExpanded = !isVideoListExpanded;
