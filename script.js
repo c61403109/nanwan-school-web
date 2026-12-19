@@ -183,7 +183,7 @@ function getRoleLabel() {
     return "";
 }
 
-// === 圖片自動壓縮（可指定寬度與品質，確保清晰又省空間） ===
+// === 圖片自動壓縮 ===
 function compressImage(file, maxWidth = 900, quality = 0.72) {
     return new Promise((resolve) => {
         const reader = new FileReader();
@@ -234,7 +234,7 @@ async function saveToCloud(partialData, toastMsg = "☁️ 已同步至雲端！
     }
 }
 
-// 關鍵修正：存檔前自動剝離 folder.photos，避免單一文件超過 Firebase 1MB 上限！
+// 存檔前自動剝離 folder.photos，避免單一文件超過 Firebase 1MB 上限
 const saveData = async (m) => {
     const lightweightAlbums = await Promise.all(albums.map(async (a) => {
         const cleanCover = a.cover && a.cover.length > 80000 ? await shrinkDataUrl(a.cover, 500, 0.62) : (a.cover || "");
@@ -267,7 +267,6 @@ const saveFeedbacks = (m) => saveToCloud({ feedbacks }, m);
 const saveHonorPhotos = (m) => saveToCloud({ honorPhotos }, m);
 const saveVideoList = (m) => saveToCloud({ videoList }, m);
 
-// 獨立子集合儲存照片（自動分塊防超過 1MB）
 async function saveFolderPhotosToSubCol(classId, folderIdx, photos) {
     await photosColRef.doc(`c${classId}_f${folderIdx}`).set({ photos, updatedAt: Date.now() });
 }
@@ -806,7 +805,6 @@ async function openFolder(ci, fi) {
 }
 function triggerCoverUpload(e, i) { e.stopPropagation(); if (!ensureCanManageClass(i)) return; const inp = document.createElement("input"); inp.type = "file"; inp.accept = "image/*"; inp.onchange = async ev => { const f = ev.target.files[0]; if (!f) return; albums[i].cover = await compressImage(f, 520, 0.65); albums[i].coverPos = "50% 50%"; saveData("🖼️ 封面已更新！"); render(); }; inp.click(); }
 
-// 調整「班級封面」縮圖位置
 function openCoverPosModal(e, i) {
     e.stopPropagation();
     if (!ensureCanManageClass(i)) return;
@@ -820,7 +818,6 @@ function openCoverPosModal(e, i) {
     });
 }
 
-// 調整「活動資料夾」縮圖位置
 function openFolderThumbPosModal(e, ci, fi) {
     e.stopPropagation();
     if (!ensureCanManageClass(ci)) return;
@@ -835,7 +832,6 @@ function openFolderThumbPosModal(e, ci, fi) {
     });
 }
 
-// 共用的滑桿調整縮圖位置視窗
 function openThumbPosModalCommon(title, imgSrc, currentPos, onSave) {
     const parts = currentPos.split(" ");
     const curX = parseInt(parts[0]) || 50;
@@ -1096,3 +1092,108 @@ function triggerBannerUpload() { if (!ensureLoggedIn()) return; const inp = docu
 function resetBanner() { if (!ensureLoggedIn()) return; if (confirm("確定還原預設底圖？")) { savedBanner = null; saveToCloud({ headerBanner: null }, "↩ 已還原預設底圖"); applyBanner(null); } }
 
 renderAll();
+
+// === 8. 可愛國小風雲端訪客計數器 ===
+(function initCuteVisitorCounter() {
+    const style = document.createElement("style");
+    style.textContent = `
+        .cute-counter-wrap {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            margin: 1.5rem auto 0.5rem;
+            padding: 0 1rem;
+        }
+        .cute-counter-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.6rem;
+            background: linear-gradient(135deg, #fffde7 0%, #fff3e0 100%);
+            border: 3px solid #ffb74d;
+            border-radius: 999px;
+            padding: 0.55rem 1.25rem;
+            box-shadow: 0 4px 0 #ffa726, 0 6px 14px rgba(255, 167, 38, 0.25);
+            font-weight: bold;
+            color: #e65100;
+            font-size: 1rem;
+            flex-wrap: wrap;
+            justify-content: center;
+        }
+        .cute-counter-icon {
+            font-size: 1.35rem;
+            display: inline-block;
+            animation: cuteBounce 1.8s infinite ease-in-out;
+        }
+        .cute-counter-digits {
+            display: inline-flex;
+            gap: 4px;
+        }
+        .cute-digit {
+            display: inline-flex;
+            justify-content: center;
+            align-items: center;
+            min-width: 24px;
+            height: 30px;
+            padding: 0 4px;
+            background: #ffffff;
+            color: #2e7d32;
+            border: 2px solid #81c784;
+            border-radius: 8px;
+            font-size: 1.08rem;
+            font-weight: 800;
+            box-shadow: 0 2px 0 #a5d6a7;
+            font-family: "Nunito", "Microsoft JhengHei", sans-serif;
+        }
+        @keyframes cuteBounce {
+            0%, 100% { transform: translateY(0) rotate(-6deg); }
+            50% { transform: translateY(-4px) rotate(6deg); }
+        }
+    `;
+    document.head.appendChild(style);
+
+    const wrap = document.createElement("div");
+    wrap.className = "cute-counter-wrap";
+    wrap.innerHTML = `
+        <div class="cute-counter-badge">
+            <span class="cute-counter-icon">🐾</span>
+            <span>歡迎光臨！你是第</span>
+            <span id="cute-visit-digits" class="cute-counter-digits">
+                <span class="cute-digit">0</span>
+                <span class="cute-digit">0</span>
+                <span class="cute-digit">0</span>
+                <span class="cute-digit">1</span>
+            </span>
+            <span>位小訪客</span>
+            <span class="cute-counter-icon" style="animation-delay:0.4s;">🌟</span>
+        </div>
+    `;
+    const footer = document.querySelector("footer");
+    if (footer) {
+        footer.parentNode.insertBefore(wrap, footer);
+    } else {
+        document.body.appendChild(wrap);
+    }
+
+    function renderDigits(num) {
+        const el = document.getElementById("cute-visit-digits");
+        if (!el) return;
+        const str = String(Math.max(1, num)).padStart(4, "0");
+        el.innerHTML = str.split("").map(d => `<span class="cute-digit">${d}</span>`).join("");
+    }
+
+    const counterDocRef = db.collection("nanwanSite").doc("data");
+    const countedKey = "nanwan_visit_counted_session";
+
+    if (!sessionStorage.getItem(countedKey)) {
+        sessionStorage.setItem(countedKey, "1");
+        counterDocRef.set({
+            visitCount: firebase.firestore.FieldValue.increment(1)
+        }, { merge: true }).catch(err => console.warn("計數器更新略過：", err));
+    }
+
+    counterDocRef.onSnapshot((doc) => {
+        if (doc.exists && typeof doc.data().visitCount === "number") {
+            renderDigits(doc.data().visitCount);
+        }
+    });
+})();
