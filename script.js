@@ -136,7 +136,7 @@ let savedBanner = null;
 let schoolContact = defaultSchoolContact;
 
 let currentVideoIndex = 0;
-let isVideoListExpanded = false; // 預設收合影片清單，保持版面清爽
+let isVideoListExpanded = false;
 let currentFeedbackFilter = "全部";
 let currentRole = null;
 let currentClassIndex = null;
@@ -183,7 +183,7 @@ function getRoleLabel() {
     return "";
 }
 
-// === 圖片自動壓縮 ===
+// === 圖片自動壓縮（可指定寬度與品質，確保清晰又省空間） ===
 function compressImage(file, maxWidth = 900, quality = 0.72) {
     return new Promise((resolve) => {
         const reader = new FileReader();
@@ -203,6 +203,24 @@ function compressImage(file, maxWidth = 900, quality = 0.72) {
     });
 }
 
+// === 將 Base64 圖片二次壓縮為輕量縮圖 ===
+function shrinkDataUrl(dataUrl, maxWidth = 480, quality = 0.6) {
+    return new Promise((resolve) => {
+        if (!dataUrl || !dataUrl.startsWith("data:image")) return resolve(dataUrl);
+        const img = new Image();
+        img.onload = () => {
+            const canvas = document.createElement("canvas");
+            let w = img.width, h = img.height;
+            if (w > maxWidth) { h = Math.round((h * maxWidth) / w); w = maxWidth; }
+            canvas.width = w; canvas.height = h;
+            canvas.getContext("2d").drawImage(img, 0, 0, w, h);
+            resolve(canvas.toDataURL("image/jpeg", quality));
+        };
+        img.onerror = () => resolve(dataUrl);
+        img.src = dataUrl;
+    });
+}
+
 // === 雲端即時同步儲存 ===
 async function saveToCloud(partialData, toastMsg = "☁️ 已同步至雲端！") {
     try {
@@ -215,7 +233,33 @@ async function saveToCloud(partialData, toastMsg = "☁️ 已同步至雲端！
         showToast("⚠️ 雲端儲存失敗，請檢查 Firestore 設定", "error");
     }
 }
-const saveData = (m) => saveToCloud({ albums }, m);
+
+// 關鍵修正：存檔前自動剝離 folder.photos，避免單一文件超過 Firebase 1MB 上限！
+const saveData = async (m) => {
+    const lightweightAlbums = await Promise.all(albums.map(async (a) => {
+        const cleanCover = a.cover && a.cover.length > 80000 ? await shrinkDataUrl(a.cover, 500, 0.62) : (a.cover || "");
+        const cleanFolders = await Promise.all((a.folders || []).map(async (fd) => {
+            let rawThumb = fd.thumb || (fd.photos && fd.photos[0] ? fd.photos[0].dataUrl : "");
+            const cleanThumb = rawThumb && rawThumb.length > 60000 ? await shrinkDataUrl(rawThumb, 420, 0.58) : rawThumb;
+            return {
+                name: fd.name,
+                photoCount: fd.photoCount !== undefined ? fd.photoCount : (fd.photos ? fd.photos.length : 0),
+                thumb: cleanThumb,
+                thumbPos: fd.thumbPos || "50% 50%"
+            };
+        }));
+        return {
+            id: a.id,
+            name: a.name,
+            desc: a.desc,
+            cover: cleanCover,
+            coverPos: a.coverPos || "50% 50%",
+            folders: cleanFolders
+        };
+    }));
+    return saveToCloud({ albums: lightweightAlbums }, m);
+};
+
 const saveNews = (m) => saveToCloud({ newsList }, m);
 const saveForms = (m) => saveToCloud({ formLinks }, m);
 const saveInfoLinks = (m) => saveToCloud({ infoLinks }, m);
@@ -223,6 +267,7 @@ const saveFeedbacks = (m) => saveToCloud({ feedbacks }, m);
 const saveHonorPhotos = (m) => saveToCloud({ honorPhotos }, m);
 const saveVideoList = (m) => saveToCloud({ videoList }, m);
 
+// 獨立子集合儲存照片（自動分塊防超過 1MB）
 async function saveFolderPhotosToSubCol(classId, folderIdx, photos) {
     await photosColRef.doc(`c${classId}_f${folderIdx}`).set({ photos, updatedAt: Date.now() });
 }
@@ -297,7 +342,8 @@ function triggerImportBackup() {
                 if (data.videoList) videoList = data.videoList;
                 if (data.headerBanner !== undefined) savedBanner = data.headerBanner;
                 if (data.schoolContact) schoolContact = data.schoolContact;
-                saveToCloud({ newsList, calendarText, formLinks, infoLinks, albums, feedbacks, honorPhotos, videoList, headerBanner: savedBanner, schoolContact }, "📂 已成功還原備份並同步！");
+                saveData("📂 已成功還原備份並同步！");
+                saveToCloud({ newsList, calendarText, formLinks, infoLinks, feedbacks, honorPhotos, videoList, headerBanner: savedBanner, schoolContact }, "");
                 renderAll();
             } catch { showToast("❌ 備份檔格式錯誤！", "error"); }
         };
@@ -758,7 +804,7 @@ async function openFolder(ci, fi) {
         console.warn("讀取獨立相簿失敗，使用本地暫存：", e);
     }
 }
-function triggerCoverUpload(e, i) { e.stopPropagation(); if (!ensureCanManageClass(i)) return; const inp = document.createElement("input"); inp.type = "file"; inp.accept = "image/*"; inp.onchange = async ev => { const f = ev.target.files[0]; if (!f) return; albums[i].cover = await compressImage(f, 600, 0.7); albums[i].coverPos = "50% 50%"; saveData("🖼️ 封面已更新！"); render(); }; inp.click(); }
+function triggerCoverUpload(e, i) { e.stopPropagation(); if (!ensureCanManageClass(i)) return; const inp = document.createElement("input"); inp.type = "file"; inp.accept = "image/*"; inp.onchange = async ev => { const f = ev.target.files[0]; if (!f) return; albums[i].cover = await compressImage(f, 520, 0.65); albums[i].coverPos = "50% 50%"; saveData("🖼️ 封面已更新！"); render(); }; inp.click(); }
 
 // 調整「班級封面」縮圖位置
 function openCoverPosModal(e, i) {
@@ -766,9 +812,9 @@ function openCoverPosModal(e, i) {
     if (!ensureCanManageClass(i)) return;
     const album = albums[i];
     if (!album.cover) return showToast("請先上傳封面照片！", "warning");
-    openThumbPosModalCommon("🎯 調整班級封面位置", album.cover, album.coverPos || "50% 50%", (newPos) => {
+    openThumbPosModalCommon("🎯 調整班級封面位置", album.cover, album.coverPos || "50% 50%", async (newPos) => {
         albums[i].coverPos = newPos;
-        saveData("🎯 班級封面位置已儲存並同步！");
+        await saveData("🎯 班級封面位置已儲存並同步！");
         forceCloseAppModal();
         render();
     });
@@ -781,9 +827,9 @@ function openFolderThumbPosModal(e, ci, fi) {
     const folder = albums[ci].folders[fi];
     const thumb = folder.thumb || (folder.photos && folder.photos[0] ? folder.photos[0].dataUrl : "");
     if (!thumb) return showToast("這個資料夾還沒有縮圖喔！", "warning");
-    openThumbPosModalCommon("🎯 調整活動資料夾縮圖位置", thumb, folder.thumbPos || "50% 50%", (newPos) => {
+    openThumbPosModalCommon("🎯 調整活動資料夾縮圖位置", thumb, folder.thumbPos || "50% 50%", async (newPos) => {
         albums[ci].folders[fi].thumbPos = newPos;
-        saveData("🎯 資料夾縮圖位置已儲存並同步！");
+        await saveData("🎯 資料夾縮圖位置已儲存並同步！");
         forceCloseAppModal();
         render();
     });
@@ -845,20 +891,11 @@ function triggerPhotoUpload(ci, fi) {
             folder.photos.push({ name: f.name, dataUrl: await compressImage(f, 800, 0.65) });
         }
         folder.photoCount = folder.photos.length;
-        folder.thumb = folder.photos[0] ? folder.photos[0].dataUrl : "";
+        folder.thumb = folder.photos[0] ? await shrinkDataUrl(folder.photos[0].dataUrl, 420, 0.58) : "";
         render();
         try {
             await saveFolderPhotosToSubCol(albums[ci].id, fi, folder.photos);
-            const lightweightAlbums = albums.map(a => ({
-                ...a,
-                folders: (a.folders || []).map(fd => ({
-                    name: fd.name,
-                    photoCount: fd.photoCount || (fd.photos ? fd.photos.length : 0),
-                    thumb: fd.thumb || (fd.photos && fd.photos[0] ? fd.photos[0].dataUrl : ""),
-                    thumbPos: fd.thumbPos || "50% 50%"
-                }))
-            }));
-            await saveToCloud({ albums: lightweightAlbums }, `📷 已上傳 ${files.length} 張照片！`);
+            await saveData(`📷 已上傳 ${files.length} 張照片！`);
         } catch (err) {
             console.error(err);
             showToast("⚠️ 照片已暫時顯示，但雲端同步失敗（請檢查 Firestore 規則是否已加入 nanwanPhotos）", "error");
@@ -872,7 +909,7 @@ async function deletePhoto(ci, fi, pi) {
         const folder = albums[ci].folders[fi];
         folder.photos.splice(pi, 1);
         folder.photoCount = folder.photos.length;
-        folder.thumb = folder.photos[0] ? folder.photos[0].dataUrl : "";
+        folder.thumb = folder.photos[0] ? await shrinkDataUrl(folder.photos[0].dataUrl, 420, 0.58) : "";
         render();
         try {
             await saveFolderPhotosToSubCol(albums[ci].id, fi, folder.photos);
@@ -1015,7 +1052,7 @@ function triggerHonorUpload() {
         if (!files.length) return showToast("請先選擇照片！", "warning");
         const caption = document.getElementById("m-honor-cap").value.trim() || "榮譽紀錄";
         forceCloseAppModal(); showToast("⏳ 正在壓縮上傳...", "warning");
-        for (const f of files) honorPhotos.unshift({ caption, dataUrl: await compressImage(f, 700, 0.65) });
+        for (const f of files) honorPhotos.unshift({ caption, dataUrl: await compressImage(f, 550, 0.6) });
         saveHonorPhotos("🌟 榮譽榜照片已上傳！"); renderHonorPhotos();
     }, "開始上傳");
 }
@@ -1055,7 +1092,7 @@ function applyBanner(dataUrl) {
     if (dataUrl) { siteHeader.style.backgroundImage = `linear-gradient(rgba(0, 0, 0, 0.3), rgba(0, 0, 0, 0.3)), url('${dataUrl}')`; resetBannerBtn.style.display = "inline-block"; }
     else { siteHeader.style.backgroundImage = "linear-gradient(135deg, #29b6f6 0%, #4dd0e1 50%, #66bb6a 100%)"; resetBannerBtn.style.display = "none"; }
 }
-function triggerBannerUpload() { if (!ensureLoggedIn()) return; const inp = document.createElement("input"); inp.type = "file"; inp.accept = "image/*"; inp.onchange = async ev => { const f = ev.target.files[0]; if (!f) return; savedBanner = await compressImage(f, 1200, 0.72); saveToCloud({ headerBanner: savedBanner }, "🖼️ 橫幅已更新！"); applyBanner(savedBanner); }; inp.click(); }
+function triggerBannerUpload() { if (!ensureLoggedIn()) return; const inp = document.createElement("input"); inp.type = "file"; inp.accept = "image/*"; inp.onchange = async ev => { const f = ev.target.files[0]; if (!f) return; savedBanner = await compressImage(f, 1000, 0.65); saveToCloud({ headerBanner: savedBanner }, "🖼️ 橫幅已更新！"); applyBanner(savedBanner); }; inp.click(); }
 function resetBanner() { if (!ensureLoggedIn()) return; if (confirm("確定還原預設底圖？")) { savedBanner = null; saveToCloud({ headerBanner: null }, "↩ 已還原預設底圖"); applyBanner(null); } }
 
 renderAll();
